@@ -553,6 +553,11 @@ dialog h2{margin:0 0 calc(14*var(--u));font-size:calc((38*var(--u) + 1rem*var(--
 .cb:first-child .cx{align-self:flex-start;transform:none;text-align:left}
 @media(max-width:480px){.chart .cb .cx{font-size:min(calc((21*var(--u) + 1rem*var(--k,1) - 16px)/var(--k,1)),calc(24*var(--u)/var(--k,1)))}}
 @media(min-width:769px) and (max-width:1023px){.fld>select{padding-left:42px!important;padding-right:30px!important}}
+.agt{margin:0 0 calc(6*var(--u));font-weight:700}
+.agl{display:flex!important;align-items:center;gap:calc(18*var(--u));margin:calc(20*var(--u)) 0 0!important;cursor:pointer}.agl input{flex:none;margin:0}.agl span{min-width:0;overflow-wrap:anywhere}
+.agb{margin-top:calc(26*var(--u));padding:calc(22*var(--u));border:calc(3*var(--u)) solid var(--panb);border-radius:calc(24*var(--u));background:var(--pan)}
+.agb p{margin:calc(12*var(--u)) 0 0}.agb .btn{display:flex;align-items:center;justify-content:center;width:100%;text-decoration:none;text-align:center}.agb select+.btn{margin-top:calc(16*var(--u))}.agb label:first-child{margin-top:0}
+#agd [hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -573,6 +578,7 @@ dialog h2{margin:0 0 calc(14*var(--u));font-size:calc((38*var(--u) + 1rem*var(--
 <dialog id="imp" aria-labelledby="ittl"></dialog>
 <dialog id="pho" aria-labelledby="phttl"></dialog>
 <dialog id="conv" aria-labelledby="cvttl"></dialog>
+<dialog id="agd" aria-labelledby="agttl"></dialog>
 <div id="printArea" aria-hidden="true"></div>
 <input id="imf" class="sr" type="file" accept=".json,application/json" tabindex="-1" aria-hidden="true">
 <noscript>Este aplicativo requer JavaScript.</noscript>
@@ -613,6 +619,35 @@ function groupByDue(L){const g={};for(const t of L){if(t.deletedAt||t.archivedAt
 function monthGrid(y,m){const first=y+'-'+pad(m)+'-01',lead=dow(first),dim=new Date(Date.UTC(y,m,0)).getUTCDate(),n=Math.ceil((lead+dim)/7)*7,st=addD(first,-lead);return Array.from({length:n},(_,i)=>addD(st,i))}
 const MESES=['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
 const fmtDT=iso=>{const d=new Date(iso);return pad(d.getDate())+'/'+pad(d.getMonth()+1)+'/'+d.getFullYear()+' '+pad(d.getHours())+':'+pad(d.getMinutes())};
+/* ===== Agenda: evento a partir da tarefa. Horário local, sem fuso, para valer a hora do aparelho ===== */
+const agDia=['SU','MO','TU','WE','TH','FR','SA'];
+const agUltimo=n=>{const l=[];for(let i=28;i<=n;i++)l.push(i);return l.join(',')};
+/* Regra fixa de calendário equivalente à repetição da tarefa; dias 29 a 31 caem no último dia dos meses curtos, como no app */
+function agRegra(r){if(!r)return'';
+ if(r.type==='daily')return'FREQ=DAILY';
+ if(r.type==='interval')return'FREQ=DAILY;INTERVAL='+r.n;
+ if(r.type==='weekly')return'FREQ=WEEKLY;BYDAY='+r.weekdays.map(i=>agDia[i]).join(',');
+ if(r.type==='monthly')return'FREQ=MONTHLY;'+(r.monthDay>28?'BYMONTHDAY='+agUltimo(r.monthDay)+';BYSETPOS=-1':'BYMONTHDAY='+r.monthDay);
+ if(r.type==='yearly')return'FREQ=YEARLY;BYMONTH='+r.month+(r.month===2&&r.day===29?';BYMONTHDAY=28,29;BYSETPOS=-1':';BYMONTHDAY='+r.day);
+ return''}
+/* o = {date, time ('' = dia inteiro), dur (min), alarm (min antes; '' = sem aviso), notes, repeat} */
+function agQuando(o){const c=o.date.replace(/-/g,'');if(!o.time)return{ini:c,fim:addD(o.date,1).replace(/-/g,'')};
+ const[h1,m1]=o.time.split(':').map(Number),t=h1*60+m1+(+o.dur||30),d=addD(o.date,Math.floor(t/1440)),r=t%1440;
+ return{ini:c+'T'+pad(h1)+pad(m1)+'00',fim:d.replace(/-/g,'')+'T'+pad(Math.floor(r/60))+pad(r%60)+'00'}}
+function agLink(t,o,tz){const q=agQuando(o),p=['action=TEMPLATE','text='+encodeURIComponent(t.title),'dates='+q.ini+'/'+q.fim];
+ if(o.time&&tz)p.push('ctz='+encodeURIComponent(tz));
+ if(o.notes&&t.notes)p.push('details='+encodeURIComponent([...t.notes].slice(0,1000).join('')));
+ const r=o.repeat?agRegra(t.recurrence):'';if(r)p.push('recur='+encodeURIComponent('RRULE:'+r));
+ return'https://calendar.google.com/calendar/render?'+p.join('&')}
+const agTexto=x=>String(x).replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n').replace(/([;,])/g,'\\$1').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g,' ');
+/* Linhas de até 75 bytes, sem partir caractere acentuado */
+const agDobra=l=>{const out=[];let c='',n=0;for(const ch of l){const p=ch.codePointAt(0),b=p<128?1:p<2048?2:p<65536?3:4;if(n+b>74){out.push(c);c=' ';n=1}c+=ch;n+=b}out.push(c);return out.join('\r\n')};
+function agIcs(t,o,agora){const q=agQuando(o),dia=!o.time,L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Tarefas//PT-BR','CALSCALE:GREGORIAN','METHOD:PUBLISH','BEGIN:VEVENT','UID:tarefa-'+t.id+'@tarefas-app',
+  'DTSTAMP:'+agora.replace(/[-:]/g,'').replace(/\.\d+/,''),(dia?'DTSTART;VALUE=DATE:':'DTSTART:')+q.ini,(dia?'DTEND;VALUE=DATE:':'DTEND:')+q.fim,'SUMMARY:'+agTexto(t.title)];
+ if(o.notes&&t.notes)L.push('DESCRIPTION:'+agTexto(t.notes));
+ const r=o.repeat?agRegra(t.recurrence):'';if(r)L.push('RRULE:'+r);
+ if(o.alarm!==''&&o.alarm!=null){const m=+o.alarm;L.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+agTexto(t.title),'TRIGGER:'+(m<0?'PT'+(-m)+'M':'-PT'+m+'M'),'END:VALARM')}
+ L.push('END:VEVENT','END:VCALENDAR');return L.map(agDobra).join('\r\n')+'\r\n'}
 /* Fotos antes/depois (RF17–RF21, RN14–RN15, RN17–RN18) */
 const PH_MAX=500*1024;
 async function compressImage(file,opt={}){
@@ -1170,6 +1205,32 @@ function boot(){
 
  const dueChip=t=>{const td=today(),od=t.status!=='done'&&lateNow(t,td,nowHM());return h('span',{class:'chip'+(od?' od':'')},od?'Vencida · '+fmt(t.dueDate)+(t.dueTime?' '+t.dueTime:''):t.status!=='done'&&t.dueDate===td?'Hoje'+(t.dueTime?' às '+t.dueTime:''):'Prazo '+fmt(t.dueDate)+(t.dueTime?' '+t.dueTime:''))};
  const doToggle=t=>guard(async()=>{const r=await toggleDone(t);if(!r.ok){const m=Object.values(r.errors)[0];say(m);alert(m)}else if(r.next)say('Concluída. Próxima ocorrência: '+fmt(r.next.dueDate)+'.');render()});
+ function openAgenda(t){const dlg=$('agd'),id=(k,e)=>{e.id='g-'+k;return e};
+  const cp=(k,l,e)=>[h('label',{for:'g-'+k},l),id(k,e)];
+  const data=h('input',{type:'date'}),hora=h('input',{type:'time'}),dur=h('select',{},...[[15,'15 minutos'],[30,'30 minutos'],[60,'1 hora'],[120,'2 horas']].map(([v,l])=>h('option',{value:String(v)},l))),aviso=h('select',{});
+  data.value=t.dueDate||today();hora.value=t.dueDate&&t.dueTime||'';dur.value='30';
+  const temNotas=!!(t.notes||'').trim(),notas=h('input',{type:'checkbox'}),rep=h('input',{type:'checkbox',checked:!!t.recurrence});
+  const lin=(e,l)=>h('label',{class:'agl'},e,h('span',{},l));
+  const durL=h('label',{for:'g-dur'},'Duração'),err=h('div',{class:'err',role:'alert'});id('dur',dur);
+  const link=h('a',{class:'btn pri',target:'_blank',rel:'noopener noreferrer',onclick:e=>{if(!vale()){e.preventDefault();return}setTimeout(()=>dlg.close(),0)}},'Google Agenda');
+  const op=()=>({date:data.value,time:hora.value,dur:+dur.value,alarm:aviso.value,notes:notas.checked,repeat:!!t.recurrence&&rep.checked});
+  const vale=()=>{const ok=validDate(data.value);err.textContent=ok?'':'Informe uma data válida.';if(!ok)data.focus();return ok};
+  let dia=null;const pintar=()=>{const d=!hora.value;durL.hidden=d;dur.hidden=d;
+    if(d!==dia){dia=d;aviso.replaceChildren(...(d?[['-480','No dia, às 8h'],['360','Na véspera, às 18h'],['','Sem aviso']]:[['0','Na hora'],['10','10 minutos antes'],['30','30 minutos antes'],['60','1 hora antes'],['1440','1 dia antes'],['','Sem aviso']]).map(([v,l])=>h('option',{value:v},l)));aviso.value=d?'-480':'30'}
+    let tz='';try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone||''}catch(e){}
+    if(validDate(data.value)){link.setAttribute('href',agLink(t,op(),tz));err.textContent=''}else link.setAttribute('href','#')};
+  for(const e of [data,hora,dur,notas,rep]){e.addEventListener('input',pintar);e.addEventListener('change',pintar)}
+  const baixar=()=>{if(!vale())return;const u=URL.createObjectURL(new Blob([agIcs(t,op(),new Date().toISOString())],{type:'text/calendar;charset=utf-8'})),a=document.createElement('a');a.href=u;a.download='tarefa-'+(fold(t.title).replace(/[^\w-]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40)||'agenda')+'.ics';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);dlg.close();avisar('Arquivo criado. Abra o download para adicionar à agenda.')};
+  dlg.replaceChildren(...[h('h2',{id:'agttl'},'Enviar para a agenda'),h('p',{class:'agt'},t.title),
+   ...cp('data','Data',data),...cp('hora','Horário (vazio = dia inteiro)',hora),durL,dur,
+   t.recurrence?lin(rep,'Repetir na agenda: '+recLabel(t.recurrence)):null,
+   temNotas?lin(notas,'Incluir a descrição da tarefa'):null,err,
+   h('div',{class:'agb'},link,h('p',{class:'mut'},'Abre o evento preenchido para você salvar. O aviso é o padrão da sua agenda, e dá para mudar lá. O título vai para o Google.')),
+   h('div',{class:'agb'},...cp('aviso','Aviso do arquivo',aviso),h('button',{class:'btn',type:'button',onclick:baixar},'Baixar arquivo .ics'),h('p',{class:'mut'},'Para Samsung Calendar, Outlook ou Google Agenda no computador.')),
+   h('p',{class:'mut'},'É uma cópia: se você mudar ou concluir a tarefa aqui, a agenda não muda.'),
+   h('div',{class:'row'},h('button',{class:'btn',type:'button',onclick:()=>dlg.close()},'Fechar'))].filter(Boolean));
+  pintar();dlg.showModal()}
+ const btAgenda=t=>t.status==='done'?null:h('button',{class:'btn',type:'button','aria-label':'Enviar para a agenda: '+t.title,onclick:()=>openAgenda(t)},'Agenda');
  const card=t=>{const c=catOf(t.categoryId),sb=t.subtasks||[];return h('li',{class:'card'+(t.status==='done'?' done':'')},
    h('input',{type:'checkbox',checked:t.status==='done','aria-label':'Concluir: '+t.title,onchange:()=>doToggle(t)}),
    h('div',{class:'grow'},h('div',{class:'t'},t.title),
@@ -1178,6 +1239,7 @@ function boot(){
      h('ul',{},...sb.map(x=>h('li',{},h('label',{},h('input',{type:'checkbox',checked:x.done,onchange:()=>guard(async()=>{await saveTask({...t,subtasks:sb.map(y=>y.id===x.id?{...y,done:!y.done}:y)});render()})}),x.title))))):null),
    S.photoSet.has(t.id)?h('button',{class:'btn',type:'button',onclick:()=>openPhotos(t)},'Fotos'):null,
    h('button',{class:'btn',type:'button',onclick:()=>openTask(t)},'Editar'),
+   btAgenda(t),
    h('button',{class:'btn',type:'button',onclick:()=>saveAsTemplate(t)},'Salvar como modelo'),
    t.status==='done'&&!t.archivedAt?h('button',{class:'btn',type:'button',onclick:()=>archiveTask(t,true)},'Arquivar'):null,
    h('button',{class:'btn',type:'button',onclick:()=>duplicateTask(t)},'Duplicar'),
@@ -1631,7 +1693,7 @@ function vNotes(){
    return h('div',{class:'card kcard'+(t.status==='done'?' done':''),draggable:'true',ondragstart:e=>{e.dataTransfer.setData('text/plain',t.id);e.dataTransfer.effectAllowed='move'}},
     h('div',{class:'t'},t.title),
     h('div',{class:'row',style:'margin:0'},chip(PRI[t.priority]),t.dueDate?dueChip(t):null,t.recurrence?chip('Repete: '+recLabel(t.recurrence)):null,c?h('span',{class:'chip'},h('i',{class:'dot',style:'background:'+col(c.color)+';margin:0'}),c.name):null,sb.length?chip('Checklist '+sb.filter(x=>x.done).length+'/'+sb.length):null),
-    h('div',{class:'row',style:'margin:0'},sl,h('button',{class:'btn',type:'button',onclick:()=>openTask(t)},'Editar')))};
+    h('div',{class:'row',style:'margin:0'},sl,h('button',{class:'btn',type:'button',onclick:()=>openTask(t)},'Editar'),btAgenda(t)))};
   const L=S.tasks.filter(t=>!t.deletedAt&&!t.archivedAt);
   return h('div',{},h('p',{class:'mut'},'Arraste os cartões entre as colunas ou use o seletor de cada cartão.'),h('div',{class:'kb'},...KCOL.map(([k,n])=>{
    let it=L.filter(x=>x.status===k).sort(SORTS.due);const tot=it.length;
@@ -1824,7 +1886,7 @@ function vNotes(){
    h('div',{class:'row'},h('button',{class:'btn pri',type:'button',onclick:exportNow},'Exportar backup (JSON)'),h('button',{class:'btn',type:'button',onclick:()=>$('imf').click()},'Importar backup…')),
    h('label',{for:'s-bk'},'Avisar quando o último backup tiver mais de (dias)'),dn,
    h('p',{class:'mut'},'A importação substitui todos os dados atuais. O arquivo de backup fica em texto claro: guarde-o em local seguro.'),
-   h('p',{class:'mut'},'Se você mover ou renomear este arquivo, alguns navegadores passam a tratá-lo como um novo local de armazenamento e os dados deixam de aparecer: exporte um backup antes.'),h('p',{class:'mut'},'Armazenamento em uso: '+S.storage+'.'),h('p',{class:'mut'},'Os dados ficam somente neste navegador. O aplicativo não faz requisições de rede.'),h('p',{class:'mut'},'Tarefas v4.1 · mesclagem de backup (E23)'))}
+   h('p',{class:'mut'},'Se você mover ou renomear este arquivo, alguns navegadores passam a tratá-lo como um novo local de armazenamento e os dados deixam de aparecer: exporte um backup antes.'),h('p',{class:'mut'},'Armazenamento em uso: '+S.storage+'.'),h('p',{class:'mut'},'Os dados ficam somente neste navegador. O aplicativo não faz requisições de rede.'),h('p',{class:'mut'},'Tarefas v4.2 · mesclagem de backup (E23)'))}
 
  /* O Android amplia todo texto conforme a fonte do sistema, sem ampliar as molduras. SYSK é essa ampliação, medida
     com a fonte embutida (largura conhecida); os tamanhos do app são divididos por ela. Quem amplia o texto é Ajustes > Tamanho do texto. */
@@ -1931,7 +1993,7 @@ function vNotes(){
  const nv=document.getElementById('nav');if(nv)nv.addEventListener('click',e=>{if(e.target&&e.target.closest&&e.target.closest('button'))togNav(false)});
  const mn=document.getElementById('main');if(mn)mn.addEventListener('pointerdown',()=>togNav(false));try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}}).catch(e=>{$('main').textContent='Falha ao iniciar: '+(e&&e.message||e)})}
 
-const api={validDate,vTask,vCat,Store,S,load,saveTask,toggleDone,removeTask,saveCat,removeCat,saveSettings,today,filterTasks,addD,newF,restoreTask,purgeTask,emptyTrash,purgeExpired,nextDate,dow,sections,recLabel,normRec,monthGrid,groupByDue,recompressPhotos,mergeBackup,dueAlerts,overdueDigest,sendNotif,ocrLines,estimateBackupMB,newNote,saveNote,setNoteDeleted,purgeNotes,purgeNote,noteLive,noteTitle,buildBackupAsync,checkStage,compressImage,commitPhotos,commitAtt,readAtt,validInk,inkToImage,validateBackup,buildBackup,applyImport,reloadState,backupStatus,completedSeries,punctuality,distribution,windowOf,fmtDT};
+const api={agRegra,agLink,agIcs,validDate,vTask,vCat,Store,S,load,saveTask,toggleDone,removeTask,saveCat,removeCat,saveSettings,today,filterTasks,addD,newF,restoreTask,purgeTask,emptyTrash,purgeExpired,nextDate,dow,sections,recLabel,normRec,monthGrid,groupByDue,recompressPhotos,mergeBackup,dueAlerts,overdueDigest,sendNotif,ocrLines,estimateBackupMB,newNote,saveNote,setNoteDeleted,purgeNotes,purgeNote,noteLive,noteTitle,buildBackupAsync,checkStage,compressImage,commitPhotos,commitAtt,readAtt,validInk,inkToImage,validateBackup,buildBackup,applyImport,reloadState,backupStatus,completedSeries,punctuality,distribution,windowOf,fmtDT};
 if(typeof document==='undefined')globalThis.__TAREFAS__=api;else boot();
 })();
 </script>
