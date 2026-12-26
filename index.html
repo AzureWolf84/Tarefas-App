@@ -2045,7 +2045,13 @@ function vNotes(){
    let id=0;new MutationObserver(m=>{if(!$('dlg').open)sujo=false;clearTimeout(id);id=setTimeout(acertar,0)}).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['open','class']})};
  $('volta').addEventListener('click',()=>{S.view='notes';render();if(typeof scrollTo==='function')scrollTo(0,0)});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&menuAberto())S.fecharMenu()});
- function render(){pedirCaber();
+ /* Resumo para o Azure Den: até 2 KB neste navegador, só com a permissão dada no Den. Nada sai do aparelho. */
+ const resumoDen=()=>{try{if(!(localStorage.getItem('azure-den.resumo.ok') || '').split(' ').includes('tarefas')||S.storage.startsWith('memória'))return;
+  const td=today(),lim=addD(td,7),L=S.tasks.filter(t=>!t.deletedAt&&t.status!=='done'&&t.dueDate&&t.dueDate<=lim).sort((x,y)=>x.dueDate.localeCompare(y.dueDate)||y.priority-x.priority||x.order-y.order),n={},h={};
+  for(const t of L){const k=t.dueDate<td?'antes':t.dueDate;n[k]=(n[k]||0)+1;if(k===t.dueDate&&t.dueTime)(h[k]=h[k]||[]).push(t.dueTime)}
+  const d={dia:td,n,h,lista:L.slice(0,12).map(t=>[t.dueDate,t.dueTime||'',String(t.title).slice(0,60)])};
+  const k = 'azure-den.resumo.tarefas'; let s = JSON.stringify(d); while (s.length > 1900 && d.lista.length) { d.lista.pop(); s = JSON.stringify(d); } if (s.length > 1900) { d.h = {}; s = JSON.stringify(d); } if (!(localStorage.getItem(k) || '').endsWith(s + '}')) localStorage.setItem(k, `{"v":1,"em":${Date.now()},"dados":${s}}`);}catch (e) { /* sem espaço ou sem acesso: o app segue igual */ }};
+ function render(){pedirCaber();resumoDen();
   {const IC={arquivo:ICO.arquivo,notes:ICO.notas,menu:ICO.menu,today:ICO.hoje,tasks:ICO.tarefas,kanban:ICO.kanban,calendar:ICO.calendario,stats:ICO.indicadores,cats:ICO.categorias,trash:ICO.lixeira,settings:ICO.ajustes};
   $('nav').replaceChildren(h('div',{class:'navx navtop'},h('span',{},'Menu'),h('button',{class:'nfecha',type:'button'},ic('x'),h('span',{},'Fechar'))),h('div',{class:'navx navh g1'},'Dia a dia'),h('div',{class:'navx navh g2'},'Organizar e ajustar'),...VIEWS.map(([k,l])=>h('button',{type:'button',hidden:false,'data-v':k,'aria-current':S.view===k?'page':null,onclick:()=>{S.view=k;render();$('main').focus({preventScroll:true});if(typeof scrollTo==='function')scrollTo(0,0)}},svgIcon(IC[k]),h('span',{},l))));}
   $('volta').replaceChildren(ic('dir'),h('span',{},'Voltar'));$('ttl').textContent=VIEWS.find(v=>v[0]===S.view)[1];$('add').hidden=!['today','tasks','kanban','calendar'].includes(S.view);
@@ -2096,7 +2102,12 @@ function vNotes(){
  setInterval(tick,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(medirEscala())render();tick();sync()}});addEventListener('focus',()=>{tick();sync()});
  load().then(()=>{S.ocrApi={createFromOcr,ocrPageToChecklist};globalThis.__TAREFAS_UI_S=S;//registro interno para testes do fluxo de OCR
  if((S.settings.layoutVersion||0)<2){S.settings.theme=S.settings.theme==='system'?'dark':S.settings.theme;S.settings.layoutVersion=2;saveSettings({theme:S.settings.theme,layoutVersion:2})}
- applyTheme();applyAccess();applyBg();render();prepararVoltar();setupBC();notifTick();setInterval(notifTick,30000);
+ applyTheme();applyAccess();applyBg();render();prepararVoltar();setupBC();
+ /* Ações rápidas do Azure Den: ?acao=nota ou ?acao=tarefa ao abrir, ou mensagem do próprio endereço com o app já aberto */
+ const acaoDen=a=>{if(document.querySelector('dialog[open]'))return;if(a==='nota')newNoteNow();else if(a==='tarefa')openTask()};
+ {const a=new URLSearchParams(location.search).get('acao');if(a){history.replaceState(history.state,'',location.pathname+location.hash);acaoDen(a)}}
+ addEventListener('message',e=>{if(e.origin===location.origin&&e.data&&typeof e.data.den==='string')acaoDen(e.data.den)});
+ notifTick();setInterval(notifTick,30000);
  const togNav=o=>{const a=document.getElementById('app'),b=document.getElementById('navtoggle');if(!a)return;a.className=(a.className||'').replace(/\s*navopen/g,'')+(o?' navopen':'');if(b)b.setAttribute('aria-expanded',String(!!o))};
  S.fecharMenu=()=>togNav(false);
  const tg=document.getElementById('navtoggle');if(tg)tg.addEventListener('click',()=>matchMedia('(min-width:769px)').matches?(S.view='settings',render()):togNav(!(document.getElementById('app').className||'').includes('navopen')));
