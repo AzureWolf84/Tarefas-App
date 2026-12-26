@@ -1,7 +1,7 @@
-const CACHE='tarefas-v4.3.0';
+const CACHE='tarefas-v4.4.0';
 const SHELL=['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting()))});
-self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE&&k!==OCR).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
+self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('tarefas-v')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 const OCR='tarefas-ocr-v1';
 self.addEventListener('fetch',e=>{
  if(e.request.method!=='GET')return;
