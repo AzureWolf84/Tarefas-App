@@ -534,6 +534,14 @@ dialog h2{margin:0 0 calc(14*var(--u));font-size:calc((38*var(--u) + 1rem*var(--
 @media(min-width:769px) and (max-width:1023px){.nbar{grid-template-columns:minmax(0,1fr) 300px;gap:14px}.nbar .gbtn{font-size:calc(17px/var(--k,1));gap:10px;padding-left:10px;padding-right:22px}.nsplit{grid-template-columns:252px minmax(0,1fr)!important}.nitem{padding:0 8px 0 24px}.nitem .doc{width:26px;height:32px}.nbody{margin:0 2px 0 10px}.nm b,.nm b~*{display:none}}
 @media(min-width:1200px){.nsplit{grid-template-columns:397px minmax(0,1fr)}.nbody{margin:0 4px 0 32px}.nitem{padding:0 14px 0 28px}.nm{gap:8px}.nm b{margin:0 4px}}
 /* modo caneta */
+.inkfull{-webkit-user-select:none;user-select:none}
+.inkfull input,.inkfull textarea,.inkfull select,.inkfull [contenteditable]{-webkit-user-select:text;user-select:text}
+.ruled{position:relative}
+.inksel{position:absolute;z-index:6;display:none;overflow:hidden;font:12px/10px monospace;white-space:pre;color:transparent;touch-action:none;cursor:crosshair;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}
+.inksel.on{display:block}
+.inkfull .inksel,.inkfull .inksel div{-webkit-user-select:text;user-select:text}
+.inksel::selection,.inksel div::selection{background:transparent;color:transparent}
+.inkcv{-webkit-tap-highlight-color:transparent}
 .inkfull{background:#000A21;gap:8px;padding:8px 12px}
 .inkfull .shead,.inkfull .fld.pasta{display:none}
 .inkfull>.nedtop{order:0}.inkfull>.nedtop .mut{margin-right:auto}
@@ -832,6 +840,7 @@ function penLogEvt(e){if(e.pointerType!=='pen')return;
 if(typeof document!=='undefined')['pointerdown','pointermove','pointerup','pointercancel'].forEach(t=>{document.addEventListener(t,penTrack,true);document.addEventListener(t,penLogEvt)});
 /* No diagnóstico: mostra se o sistema transformou o botão em seleção de texto ou menu. */
 if(typeof document!=='undefined')['contextmenu','selectionchange'].forEach(t=>document.addEventListener(t,()=>{if(!S.penDebug||PENLOG[PENLOG.length-1]===t)return;PENLOG.push(t);if(PENLOG.length>20)PENLOG.shift();const el=document.getElementById('penlog');if(el)el.textContent=PENLOG.join('\n')}));
+if(typeof document!=='undefined')document.addEventListener('selectionchange',()=>{if(typeof S.selErase==='function')S.selErase()});
 const PMAX=50;
 const isTabletW=()=>{try{if(typeof screen!=='undefined'&&screen.width&&screen.height)return Math.min(screen.width,screen.height)>=600}catch(e){}return typeof innerWidth==='undefined'||innerWidth>=700};
 /* Aviso visível na tela (o texto de say() fica só para leitores de tela). */
@@ -1390,6 +1399,9 @@ function vNotes(){
     const wrap=h('div',{class:'ruled paper',style:paperStyle(paperSpec(cur.template))});
     const cv=h('canvas',{class:'inkcv','aria-label':'Área de desenho à caneta'});
     wrap.append(cv);
+    /* Camada de texto invisível: com o botão apertado, o Android não envia o toque ao app, só move a seleção de texto. */
+    const selL=h('div',{class:'inksel','aria-hidden':'true',oncontextmenu:e=>{if(e.preventDefault)e.preventDefault()}});
+    const onInk=(t,f)=>{cv.addEventListener(t,f);selL.addEventListener(t,f)};
     const hist=(S.inkHist&&S.inkHist.id===n.id)?S.inkHist:(S.inkHist={id:n.id,undo:[],redo:[]});
     let selImg=-1,imgDrag=null;
     const COLORS=[['Preto','#111111'],['Cinza','#7f8c8d'],['Azul','#1f4f94'],['Azul-claro','#3a8fd9'],['Ciano','#0fa3b1'],['Verde','#1e8449'],['Verde-limão','#7cb342'],['Amarelo','#f4c20d'],['Laranja','#d35400'],['Vermelho','#c0392b'],['Rosa','#d81b60'],['Roxo','#6a1b9a']];
@@ -1424,6 +1436,7 @@ function vNotes(){
     const createTextAt=(x,y)=>{if((cur.texts||[]).length>=20){say('Limite de 20 caixas de texto por página.');return}
       const id=uid();snap();cur={...cur,texts:[...(cur.texts||[]),{id,x:Math.max(0,x-150),y:Math.max(0,y-30),w:300,t:'',s:18}]};selTxt=id;pendingFocus=id;S.inkTool='texto';save();renderTexts();paintBar()};
     wrap.append(txtLayer);
+    wrap.append(selL);
     const draw=()=>{const ctx=cv.getContext('2d');if(!ctx)return;const cssW=cv.clientWidth||600;let maxY=0;for(const st of cur.ink)for(const p of st.p)if(p[1]>maxY)maxY=p[1];const cssH=Math.max(Math.round((typeof innerHeight==='number'&&innerHeight>0?innerHeight:900)*0.85),Math.round(maxY*cssW/INK_UNIT)+240);cv.style.height=cssH+'px';
      const dpr=(typeof devicePixelRatio==='number'&&devicePixelRatio>0)?devicePixelRatio:1,unit=cssW/INK_UNIT;
      cv.width=Math.round(cssW*dpr);cv.height=Math.round(cssH*dpr);ctx.setTransform(dpr*unit,0,0,dpr*unit,0,0);ctx.clearRect(0,0,INK_UNIT,cssH/unit);
@@ -1498,9 +1511,9 @@ function vNotes(){
       if(gestErase){snap();if(S.eraserMode==='area'){areaRect={x0:x,y0:y,x1:x,y1:y};draw();return}if(eraseAt(x,y))draw();else hist.undo.pop();drawing=null;return}
       if(pageFull()){say('Esta página está cheia. Abra uma nova página.');return}
       snap();drawing={w:3,c:curColor(),k:S.inkKind,p:[rnd([x,y,pr])]};if(S.inkScale!==1)drawing.s=S.inkScale;cur={...cur,ink:[...cur.ink,drawing]};liveStart(drawing);liveDraw();const sd=drawing;pressStart=[x,y];clearTimeout(pressT);pressT=setTimeout(()=>{if(drawing!==sd)return;liveStop();cur={...cur,ink:cur.ink.filter(q=>q!==sd)};drawing=null;hist.undo.pop();createTextAt(x,y)},600)};
-    cv.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'||S.noteRO===cur.id)return;e.preventDefault();cv.setPointerCapture&&cv.setPointerCapture(e.pointerId);
+    onInk('pointerdown',e=>{if(e.pointerType==='touch'||S.noteRO===cur.id)return;e.preventDefault();cv.setPointerCapture&&cv.setPointerCapture(e.pointerId);
       viaBtn=false;if(hoverPress(e)){penWait=true;return}penWait=false;startContact(e)});
-    cv.addEventListener('pointermove',e=>{if(e.pointerType==='touch')return;const[x,y,pr]=pt(e);eraserPos=[x,y];if(e.pointerType==='pen')S.penBarrel=barrelOn(e);
+    onInk('pointermove',e=>{if(e.pointerType==='touch')return;const[x,y,pr]=pt(e);eraserPos=[x,y];if(e.pointerType==='pen')S.penBarrel=barrelOn(e);
       if(penWait&&e.pointerType==='pen'){if(e.pressure>0){penWait=false;viaBtn=true;startContact(e)}else{if(!(e.buttons&1))penWait=false;draw()}return}
       /* levantou a ponta com o botão ainda apertado: encerra o gesto sem riscar no ar */
       if(viaBtn&&e.pointerType==='pen'&&!(e.pressure>0)){end();penWait=!!(e.buttons&1);return}
@@ -1516,24 +1529,54 @@ function vNotes(){
       if(S.inkTool==='eraser'||S.penBarrel||S.holdEraser){draw();return}
       if(pressT&&Math.hypot(x-pressStart[0],y-pressStart[1])>8){clearTimeout(pressT);pressT=null}
       if(drawing){for(const q of allPoints(e))addPoint(q);liveDraw()}});
-    cv.addEventListener('pointerleave',()=>{eraserPos=null;draw()});
+    onInk('pointerleave',()=>{eraserPos=null;draw()});
     /* Toque com dois dedos: zoom. Um dedo, com zoom acima de 100%: rola a folha. A caneta não é afetada. */
     const touches=new Map();let pinch=null;let lastPenAt=0;
-    cv.addEventListener('pointerdown',e=>{if(e.pointerType==='pen')lastPenAt=Date.now()});
-    cv.addEventListener('pointermove',e=>{if(e.pointerType==='pen')lastPenAt=Date.now()});
-    cv.addEventListener('pointerdown',e=>{if(e.pointerType!=='touch')return;if(Date.now()-lastPenAt<1500)return;touches.set(e.pointerId,{x:e.clientX,y:e.clientY});if(touches.size===2){const[a,b]=[...touches.values()];pinch={d:Math.hypot(a.x-b.x,a.y-b.y),z:S.inkZoom}}});
-    cv.addEventListener('pointermove',e=>{if(e.pointerType!=='touch'||!touches.has(e.pointerId))return;const prev=touches.get(e.pointerId);touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    onInk('pointerdown',e=>{if(e.pointerType==='pen')lastPenAt=Date.now()});
+    onInk('pointermove',e=>{if(e.pointerType==='pen')lastPenAt=Date.now()});
+    onInk('pointerdown',e=>{if(e.pointerType!=='touch')return;if(Date.now()-lastPenAt<1500)return;touches.set(e.pointerId,{x:e.clientX,y:e.clientY});if(touches.size===2){const[a,b]=[...touches.values()];pinch={d:Math.hypot(a.x-b.x,a.y-b.y),z:S.inkZoom}}});
+    onInk('pointermove',e=>{if(e.pointerType!=='touch'||!touches.has(e.pointerId))return;const prev=touches.get(e.pointerId);touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
       if(touches.size===2&&pinch){const[a,b]=[...touches.values()];zoomSet(pinch.z*Math.hypot(a.x-b.x,a.y-b.y)/pinch.d)}
       else if(touches.size===1&&S.inkZoom>1&&cv.parentNode){cv.parentNode.scrollLeft-=e.clientX-prev.x;cv.parentNode.scrollTop-=e.clientY-prev.y}});
     const touchEnd=e=>{if(e.pointerType!=='touch')return;touches.delete(e.pointerId);if(touches.size<2)pinch=null};
-    cv.addEventListener('pointerup',touchEnd);cv.addEventListener('pointercancel',touchEnd);
+    onInk('pointerup',touchEnd);onInk('pointercancel',touchEnd);
     const end=()=>{clearTimeout(pressT);pressT=null;penWait=false;viaBtn=false;
       if(imgDrag){if(!imgDrag.moved)hist.undo.pop();imgDrag=null;save();paintBar();return}
       if(lassoPts){const poly=lassoPts;lassoPts=null;sel=cur.ink.map((st,i)=>st.p.some(p=>inPoly(p[0],p[1],poly))?i:-1).filter(i=>i>=0);paintBar();draw();return}
       if(moving){if(moving.moved)save();else hist.undo.pop();moving=null;origInk=null;draw();paintBar();return}
       if(drawing){liveStop();drawing=null;draw();save()}else if(gestErase&&areaRect){const r=areaRect;areaRect=null;if(!eraseRect(r))hist.undo.pop();draw();save()}else if(gestErase){save()}
       gestErase=false};
-    cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);
+    onInk('pointerup',end);onInk('pointercancel',end);
+    let selOff=null,selG=null;
+    const selOn=()=>!!(selL.classList&&selL.classList.contains('on'));
+    const selDrop=()=>{try{const x=window.getSelection&&window.getSelection();if(x&&x.removeAllRanges)x.removeAllRanges()}catch(e){}};
+    const selBuild=()=>{const w=cv.offsetWidth||cv.clientWidth||600,ht=cv.offsetHeight||cv.clientHeight||800;
+      selL.style.left=(cv.offsetLeft||0)+'px';selL.style.top=(cv.offsetTop||0)+'px';selL.style.width=w+'px';selL.style.height=ht+'px';
+      const key=w+'x'+ht;if(selL.dataset&&selL.dataset.k===key)return;if(selL.dataset)selL.dataset.k=key;
+      const line='o'.repeat(Math.ceil(w/6)+2),rows=[];for(let i=0;i<Math.ceil(ht/10)+1;i++)rows.push(h('div',{},line));selL.replaceChildren(...rows)};
+    const selShow=()=>{clearTimeout(selOff);selOff=null;if(S.noteRO===cur.id||(S.inkTool!=='pen'&&S.inkTool!=='eraser'))return;if(selL.classList&&!selOn()){selL.classList.add('on');selBuild()}};
+    const selFinish=()=>{clearTimeout(selOff);selOff=null;const g=selG;selG=null;
+      if(g){if(g.rect){areaRect=null;snap();if(!eraseRect(g.rect))hist.undo.pop()}else if(!g.changed)hist.undo.pop();draw();save();paintBar()}
+      eraserPos=null;if(selOn()){selL.classList.remove('on');selDrop()}};
+    /* O botão solto só desliga a camada depois de um instante: o toque pode chegar logo em seguida. */
+    const selLater=()=>{if(!selOff&&selOn())selOff=setTimeout(selFinish,450)};
+    const selPoint=(node,off)=>{if(!node||!selL.contains(node)||node===selL)return null;const rg=document.createRange();rg.setStart(node,off);rg.collapse(true);
+      const r=rg.getBoundingClientRect(),c=cv.getBoundingClientRect(),unit=INK_UNIT/(c.width||INK_UNIT);if(!r.height)return null;return[(r.left-c.left)*unit,(r.top+r.height/2-c.top)*unit]};
+    const selErase=()=>{if(!cv.isConnected||!selOn())return;const x=window.getSelection();if(!x||!x.anchorNode)return;
+      const a=selPoint(x.anchorNode,x.anchorOffset),f=selPoint(x.focusNode,x.focusOffset);if(!a||!f||(!selG&&x.isCollapsed))return;
+      clearTimeout(selOff);selOff=null;
+      if(S.penDebug){PENLOG.push('seleção '+a.map(Math.round)+' > '+f.map(Math.round));if(PENLOG.length>20)PENLOG.shift()}
+      if(S.eraserMode==='area'){if(!selG)selG={changed:false};selG.rect={x0:a[0],y0:a[1],x1:f[0],y1:f[1]};areaRect=selG.rect;eraserPos=f;draw();return}
+      if(!selG){snap();selG={a,f:a,changed:false}}
+      /* apaga ao longo do caminho: a ponta que se moveu pode ser o início ou o fim da seleção */
+      const moved=Math.hypot(a[0]-selG.a[0],a[1]-selG.a[1])>Math.hypot(f[0]-selG.f[0],f[1]-selG.f[1]),from=moved?selG.a:selG.f,to=moved?a:f;
+      const step=(R_ERASE[S.eraserSize]||16)/2,k=Math.max(1,Math.ceil(Math.hypot(to[0]-from[0],to[1]-from[1])/step));
+      for(let i=0;i<=k;i++)if(eraseAt(from[0]+(to[0]-from[0])*i/k,from[1]+(to[1]-from[1])*i/k))selG.changed=true;
+      selG.a=a;selG.f=f;eraserPos=to;draw();if(selG.changed)save()};
+    S.selErase=selErase;
+    onInk('pointermove',e=>{if(e.pointerType!=='pen'||e.pressure>0)return;if((e.buttons&1)||penDirect(e))selShow();else selLater()});
+    /* Se o toque chegou ao app, não há seleção em andamento: volta ao funcionamento normal. */
+    onInk('pointerdown',e=>{if(e.pointerType==='pen'&&e.pressure>0)selFinish()});
     const gotoPage=i=>{if(i<0||i>=cur.pages.length)return;syncPages();cur={...cur,pg:i,ink:cur.pages[i].ink,images:cur.pages[i].images||[],texts:cur.pages[i].texts||[]};selImg=-1;selTxt=null;hist.undo.length=0;hist.redo.length=0;sel=[];save();draw();paintBar()};
     const addPage=()=>{if(cur.pages.length>=PMAX){say('Limite de '+PMAX+' páginas por nota.');return}syncPages();cur.pages=[...cur.pages,{ink:[],images:[],texts:[]}];gotoPage(cur.pages.length-1)};
     const delPage=(at=cur.pg)=>{if(cur.pages.length<2||!confirm('Excluir a página '+(at+1)+' e o desenho dela?'))return;syncPages();const removed=cur.pages[at];const np=cur.pages.filter((_,i)=>i!==at);const i=Math.min(at<cur.pg?cur.pg-1:cur.pg,np.length-1);if(at===cur.pg){hist.undo.length=0;hist.redo.length=0}cur={...cur,pages:np,pg:i,ink:np[i].ink,images:np[i].images||[],texts:np[i].texts||[],pageTrash:[...(cur.pageTrash||[]),{page:{ink:removed.ink,images:removed.images||[],texts:removed.texts||[]},deletedAt:new Date().toISOString()}].filter(x=>Date.now()-new Date(x.deletedAt).getTime()<30*864e5).slice(-50)};selImg=-1;selTxt=null;sel=[];save();draw();paintBar()};
@@ -2013,7 +2056,7 @@ function vNotes(){
    h('div',{class:'row'},h('button',{class:'btn pri',type:'button',onclick:exportNow},'Exportar backup (JSON)'),h('button',{class:'btn',type:'button',onclick:()=>$('imf').click()},'Importar backup…')),
    h('label',{for:'s-bk'},'Avisar quando o último backup tiver mais de (dias)'),dn,
    h('p',{class:'mut'},'A importação substitui todos os dados atuais. O arquivo de backup fica em texto claro: guarde-o em local seguro.'),
-   h('p',{class:'mut'},'Se você mover ou renomear este arquivo, alguns navegadores passam a tratá-lo como um novo local de armazenamento e os dados deixam de aparecer: exporte um backup antes.'),h('p',{class:'mut'},'Armazenamento em uso: '+S.storage+'.'),h('p',{class:'mut'},'Os dados ficam somente neste navegador. O aplicativo não faz requisições de rede.'),h('p',{class:'mut'},'Tarefas v4.4.1 · mesclagem de backup (E23)'))}
+   h('p',{class:'mut'},'Se você mover ou renomear este arquivo, alguns navegadores passam a tratá-lo como um novo local de armazenamento e os dados deixam de aparecer: exporte um backup antes.'),h('p',{class:'mut'},'Armazenamento em uso: '+S.storage+'.'),h('p',{class:'mut'},'Os dados ficam somente neste navegador. O aplicativo não faz requisições de rede.'),h('p',{class:'mut'},'Tarefas v4.4.2 · mesclagem de backup (E23)'))}
 
  /* O Android amplia todo texto conforme a fonte do sistema, sem ampliar as molduras. SYSK é essa ampliação, medida
     com a fonte embutida (largura conhecida); os tamanhos do app são divididos por ela. Quem amplia o texto é Ajustes > Tamanho do texto. */
