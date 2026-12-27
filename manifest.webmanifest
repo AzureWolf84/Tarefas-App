@@ -65,7 +65,9 @@
             "image/jpeg",
             "image/png",
             "image/webp",
-            "text/plain"
+            "text/plain",
+            "application/pdf",
+            ".pdf"
           ]
         }
       ]

@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src 'self' blob: data:; font-src data:; manifest-src 'self'; worker-src 'self' blob:; connect-src https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src 'self' blob: data:; font-src data:; manifest-src 'self'; worker-src 'self' blob:; connect-src https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Tarefas</title>
 <meta name="claude:search" content="Aplicativo de tarefas e notas em português, com Kanban, lista de tarefas, calendário, indicadores, categorias e notas em texto ou com caneta. Visual azul escuro neon com botão verde. Funciona sem internet e guarda os dados só no navegador. Também chamado de to-do, bloco de notas, agenda.">
@@ -122,6 +122,24 @@ main.wide{max-width:1200px}
 .ntext{min-height:40vh;font:inherit;line-height:1.5;resize:vertical}
 .nlink{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 @media(min-width:1024px){.nsplit{grid-template-columns:300px minmax(0,1fr)}.nlist{max-height:72vh}.ntext{min-height:60vh}}
+.ntroca{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px}
+.ntroca .btn{flex:0 0 auto;display:flex;align-items:center;gap:8px;min-height:44px}
+.nsplit.modograde{grid-template-columns:minmax(0,1fr)}
+.nsplit.modograde .nlist{max-height:none;overflow:visible}
+.ngrade{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:14px}
+.ncard{display:grid;gap:6px;align-content:start;padding:8px;border:1px solid var(--bi);border-radius:12px;background:var(--sf);color:var(--tx);font:inherit;cursor:pointer;min-width:0;text-align:left}
+.nmini{display:block;aspect-ratio:300/424;background:#fff;border-radius:8px;overflow:hidden}
+.nmini canvas{width:100%;height:100%;display:block}
+.ntrecho{display:block;padding:10px;color:#222;font-size:.75rem;white-space:pre-wrap;overflow-wrap:anywhere}
+.ncard .nd{font-size:.75rem;color:var(--mu)}
+.pdfprev{display:grid;gap:10px;margin-top:12px}.pdfprev img{width:100%;height:auto;border-radius:8px;display:block}
+.neditor.comlado{padding-bottom:36vh!important}
+.lado{position:fixed;left:0;right:0;bottom:0;height:34vh;z-index:61;overflow:auto;background:var(--sf);border-top:2px solid var(--ac);padding:10px 14px;display:flex;flex-direction:column;gap:8px}
+.lado h3{margin:0;font-size:1rem}.lado form{display:flex;gap:8px}.lado form input{flex:1;min-width:0}
+.ladoi{display:flex;gap:10px;align-items:center;margin-bottom:6px}.ladoi input{width:26px;height:26px;flex:none}
+.ladoi button{flex:1;min-width:0;display:flex;justify-content:space-between;gap:8px;text-align:left;font:inherit;color:var(--tx);background:none;border:1px solid var(--bd);border-radius:8px;padding:8px 10px;min-height:44px;cursor:pointer}
+.ladoi small{color:var(--mu);flex:none}.ladoi small.atr{color:var(--dg)}
+@media(orientation:landscape){.neditor.comlado{padding-bottom:8px!important;padding-right:332px!important}.lado{left:auto;top:0;height:auto;width:320px;border-top:0;border-left:2px solid var(--ac)}}
 /* <<< notas (E11) */
 /* E13: navegação por cartões compactos no topo, sem barra inferior nem lateral; painel de pendências como popover */
 #app{grid-template:"h" auto "n" auto "m" 1fr/1fr}
@@ -574,7 +592,7 @@ dialog h2{margin:0 0 calc(14*var(--u));font-size:calc((38*var(--u) + 1rem*var(--
 .inksel::selection,.inksel div::selection{background:transparent;color:transparent}
 .inkcv{-webkit-tap-highlight-color:transparent}
 .inkfull{background:#000A21;gap:8px;padding:8px 12px}
-.inkfull .shead,.inkfull .fld.pasta,.inkfull .pinrow{display:none}
+.inkfull .shead,.inkfull .fld.pasta,.inkfull .pinrow,.inkfull .nvolta{display:none}
 .inkfull>.nedtop{order:0}.inkfull>.nedtop .mut{margin-right:auto}
 .inkfull .btn,.ink-b{min-height:44px;font-size:.9rem;padding:4px 12px;border-radius:10px;border-width:1.5px}
 .inkfull .ntitle{min-height:44px;height:44px;font-size:1rem;padding:4px 14px;border-radius:12px;flex:none}
@@ -1409,11 +1427,16 @@ function taskPanel(t0){
 function vNotes(){
   const live=noteLive();
   if(S.nsel&&!live.some(n=>n.id===S.nsel))S.nsel=null;
-  if(!S.nsel&&live[0]&&!S.listOnly)S.nsel=live[0].id;
+  const grade=S.settings.noteView==='grade';
+  if(!S.nsel&&live[0]&&!S.listOnly&&!grade)S.nsel=live[0].id;
   const mode=(S.settings.noteMode==='caneta'&&isTabletW())?'caneta':'texto';
   const list=h('div',{class:'nlist','aria-label':'Lista de notas'});
   const drawList=()=>{const f=fold((S.nq||'').trim());const L=noteLive().filter(n=>(!f||fold(noteTitle(n)+' '+(n.text||'')+' '+(n.ocr||'')).includes(f))&&(!S.nfolder||(n.folder||'')===S.nfolder));
    const fsel=h('select',{'aria-label':'Filtrar por pasta',onchange:e=>{S.nfolder=e.target.value;drawList()}},h('option',{value:''},'Todas as pastas'),...[...new Set(noteLive().map(n=>n.folder||'').filter(Boolean))].sort().map(f=>h('option',{value:f},f)));fsel.value=S.nfolder||'';
+   if(grade){list.replaceChildren(fld('camadas',fsel,'has-chev'),...(L.length?[h('div',{class:'ngrade'},...L.map(n=>{const p=pagesOf(n)[0],desenho=p.ink.length||p.images.length||p.texts.length;
+     return h('button',{class:'ncard',type:'button','data-nota':n.id,onclick:()=>{S.nsel=n.id;S.listOnly=false;render()}},
+      h('span',{class:'nmini'},desenho?miniPagina(p):h('span',{class:'ntrecho'},(n.text||'').slice(0,220))),h('span',{class:'nt'},(n.pinned?'📌 ':'')+noteTitle(n)),h('span',{class:'nd'},fmtDT(n.updatedAt)))}))]
+     :[h('p',{class:'mut'},live.length?'Nenhuma nota corresponde à busca.':'Nenhuma nota ainda.')]));return}
    list.replaceChildren(fld('camadas',fsel,'has-chev'),...(L.length?L.map(n=>h('button',{class:'nitem'+(n.id===S.nsel?' on':''),type:'button',onclick:()=>{S.nsel=n.id;S.listOnly=false;render()}},
      ic('doc','doc'),h('span',{class:'nbody'},h('span',{class:'nt'},(n.pinned?'📌 ':'')+noteTitle(n)),h('span',{class:(n.text||'').trim()?'nm':'nm vazia'},ic('cal'),h('span',{class:'d'},fmtDT(n.updatedAt)),h('b',{}),ic('lapis'),h('span',{},((n.text||'').replace(/\s+/g,' ')).slice(0,60)||(n.ink&&n.ink.length?'Desenho à caneta':'Sem texto')))),ic('dir','chev')))
     :[h('p',{class:'mut'},live.length?'Nenhuma nota corresponde à busca.':'Nenhuma nota ainda.')]))};
@@ -1451,9 +1474,10 @@ function vNotes(){
     const acts=[];
     const foot=[];if(!lt&&!n.taskId)acts.push(h('button',{class:'btn vbtn',type:'button',onclick:()=>{clearTimeout(timer);guard(async()=>{const r=await saveNote({...cur,title:t.value,text:x.value});if(!r.ok){say(Object.values(r.errors)[0]);return}cur=adopt(r.note);openConvert(r.note)})}},ic('virar'),h('span',{},'Virar tarefa')));
     if(!lt&&!n.taskId&&(x.value||'').includes('\n'))foot.push(h('button',{class:'btn',type:'button',onclick:()=>{clearTimeout(timer);guard(async()=>{const r=await saveNote({...cur,title:t.value,text:x.value});if(!r.ok){say(Object.values(r.errors)[0]);return}cur=adopt(r.note);openLinesConvert(r.note)})}},'Uma tarefa por linha'));
-    ed.append(h('div',{class:'shead'},ic('raio','bolt'),st),h('div',{class:'tiles'},modeBtn,h('button',{class:'btn',type:'button',onclick:()=>printNote(cur,x.value)},ic('pdf'),h('span',{},'Exportar PDF')),h('button',{class:'btn',type:'button',onclick:()=>guard(()=>exportNoteFile(cur))},ic('bloco'),h('span',{},'Exportar nota')),h('button',{class:'btn',type:'button',onclick:()=>guard(()=>shareNote({...cur,title:t.value},x.value))},ic('virar'),h('span',{},'Compartilhar'))));
+    ed.append(h('div',{class:'shead'},ic('raio','bolt'),st),h('div',{class:'tiles'},modeBtn,h('button',{class:'btn',type:'button',onclick:()=>temPdf(cur)?guard(()=>printCaneta(noteTitle(cur),cur.pages)):printNote(cur,x.value)},ic('pdf'),h('span',{},'Exportar PDF')),h('button',{class:'btn',type:'button',onclick:()=>guard(()=>exportNoteFile(cur))},ic('bloco'),h('span',{},'Exportar nota')),h('button',{class:'btn',type:'button',onclick:()=>guard(()=>shareNote({...cur,title:t.value},x.value))},ic('virar'),h('span',{},'Compartilhar'))));
     if(link)ed.append(link);else if(acts.length)ed.append(h('div',{class:'nlink'},...acts));
     ed.append(fld('etiqueta',t,'tit'),fld('lapis',x,'txt'),h('div',{class:'nfoot'},...foot,delBtn));
+    if(temPdf(cur)){const box=h('div',{class:'pdfprev'});ed.append(box);(async()=>{for(const p of pagesOf(cur))box.append(h('img',{src:await renderPageImage(p),alt:'Página do PDF'}))})()}
     const fit=()=>{if(!x.scrollHeight)return;x.style.height='auto';x.style.height=(x.scrollHeight+(x.offsetHeight-x.clientHeight))+'px'};x.addEventListener('input',fit);setTimeout(fit,0);if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);
    }else{
     /* Modo caneta: traços vetoriais com pressão e cor; dedo não desenha (rolagem). */
@@ -1538,7 +1562,7 @@ function vNotes(){
         out.push(r)}}
       if(eraserPos&&(S.inkTool==='eraser'||S.penBarrel||S.holdEraser)){if(areaRect){const r=areaRect;out.push({x0:Math.min(r.x0,r.x1)-4,y0:Math.min(r.y0,r.y1)-4,x1:Math.max(r.x0,r.x1)+4,y1:Math.max(r.y0,r.y1)+4})}else{const m=(R_ERASE[S.eraserSize]||16)+8;out.push({x0:eraserPos[0]-m,y0:eraserPos[1]-m,x1:eraserPos[0]+m,y1:eraserPos[1]+m})}}
       if(lassoPts&&lassoPts.length>1){let r=null;for(const q of lassoPts)r=join(r,{x0:q[0]-6,y0:q[1]-6,x1:q[0]+6,y1:q[1]+6});out.push(r)}
-      if(drawing)out.push(boxOf(drawing));
+      if(drawing){out.push(boxOf(drawing));const t=caudaPrevista(drawing,prevista);if(t)out.push(boxOf(t))}
       return out};
     const paintOverlays=ctx=>{
      const hb=S.inkTool==='lasso'&&sel.length?selBox():null;
@@ -1553,10 +1577,10 @@ function vNotes(){
        else{ctx.beginPath();ctx.arc(eraserPos[0],eraserPos[1],R_ERASE[S.eraserSize]||16,0,Math.PI*2);ctx.stroke()}
        ctx.restore()}
      if(lassoPts&&lassoPts.length>1){ctx.save();ctx.setLineDash([8,6]);ctx.strokeStyle='#ff9800';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(lassoPts[0][0],lassoPts[0][1]);for(const q of lassoPts.slice(1))ctx.lineTo(q[0],q[1]);ctx.stroke();ctx.restore()}
-     if(drawing)paintStroke(ctx,drawing,null)};
+     if(drawing){paintStroke(ctx,drawing,null);const t=caudaPrevista(drawing,prevista);if(t)paintStroke(ctx,t,null)}};
     /* light: quadro durante um gesto (não mede a folha nem refaz as caixas de texto) */
     const draw=light=>{const ctx=cv.getContext('2d');if(!ctx)return;const dpr=(typeof devicePixelRatio==='number'&&devicePixelRatio>0)?devicePixelRatio:1;
-     if(!light||!fast){const cssW=cv.clientWidth||600;let maxY=0;for(const st of cur.ink){const b=bbOf(st);if(b.y1>maxY)maxY=b.y1}
+     if(!light||!fast){const cssW=cv.clientWidth||600;let maxY=0;for(const st of cur.ink){const b=bbOf(st);if(b.y1>maxY)maxY=b.y1}for(const im of cur.images||[])if(im.y+im.h>maxY)maxY=im.y+im.h
       const base=Math.round((typeof innerHeight==='number'&&innerHeight>0?innerHeight:900)*0.85),need=Math.round(maxY*cssW/INK_UNIT)+240,cssH=need>base?base+Math.ceil((need-base)/600)*600:base;cv.style.height=cssH+'px';
       fast={w:Math.round(cssW*dpr),h:Math.round(cssH*dpr),k:dpr*cssW/INK_UNIT}}
      const{w,h:h2,k}=fast;
@@ -1600,7 +1624,7 @@ function vNotes(){
       if(changed)cur={...cur,ink:after};return changed};
     const eraseAt=(x,y)=>{const R=R_ERASE[S.eraserSize]||16;return eraseWith(p=>Math.hypot(p[0]-x,p[1]-y)<R,(a,b)=>segDist(x,y,a,b)<R)};
     const eraseRect=r=>eraseWith(p=>rectHas(r,p[0],p[1]),(a,b)=>segTouchesRect(a,b,r));
-    let drawing=null,gestErase=false,lassoPts=null,sel=[],moving=null,origInk=null,areaRect=null,eraserPos=null,pressT=null,pressStart=[0,0];
+    let prevista=[],drawing=null,gestErase=false,lassoPts=null,sel=[],moving=null,origInk=null,areaRect=null,eraserPos=null,pressT=null,pressStart=[0,0];
     const barrelOn=e=>e.pointerType==='pen'&&(penDirect(e)||penHeld());
     let penWait=false,viaBtn=false;
     /* Botão apertado pairando gera um "pointerdown" sem contato: não desenha; espera a ponta tocar. */
@@ -1610,7 +1634,7 @@ function vNotes(){
     const startContact=e=>{const[x,y,pr]=pt(e);
       if(S.inkOpen){S.inkOpen=null;paintBar()}
       if(S.inkTool==='texto'){selTxt=null;renderTexts();return}
-      if(S.inkTool==='imagem'){const k=(()=>{for(let i=(cur.images||[]).length-1;i>=0;i--){const im=cur.images[i];if(x>=im.x&&x<=im.x+im.w&&y>=im.y&&y<=im.y+im.h)return i}return -1})();selImg=k;
+      if(S.inkTool==='imagem'){const k=(()=>{for(let i=(cur.images||[]).length-1;i>=0;i--){const im=cur.images[i];if(!im.bg&&x>=im.x&&x<=im.x+im.w&&y>=im.y&&y<=im.y+im.h)return i}return -1})();selImg=k;
         if(k>=0){const im=cur.images[k];snap();imgDrag={mode:Math.hypot(x-(im.x+im.w),y-(im.y+im.h))<40?'resize':'move',x0:x,y0:y,orig:cur.images.map(q=>({...q})),moved:false}}else imgDrag=null;
         draw();paintBar();return}
       if(S.inkTool==='lasso'){
@@ -1640,7 +1664,7 @@ function vNotes(){
       if(gestErase){if(areaRect){areaRect.x1=x;areaRect.y1=y;drawSoon();return}if(e.buttons)eraseAt(x,y);eraserFrame();return}
       if(S.inkTool==='eraser'||S.penBarrel||S.holdEraser){eraserFrame();return}
       if(pressT&&Math.hypot(x-pressStart[0],y-pressStart[1])>8){clearTimeout(pressT);pressT=null}
-      if(drawing){for(const q of allPoints(e))addPoint(q);liveDraw()}});
+      if(drawing){for(const q of allPoints(e))addPoint(q);let l=[];try{l=(e.getPredictedEvents&&e.getPredictedEvents())||[]}catch(x){}prevista=l.map(ev=>rnd(pt(ev)));liveDraw()}});
     onInk('pointerleave',()=>{if(!eraserPos)return;eraserPos=null;drawSoon()});
     /* Toque com dois dedos: zoom. Um dedo, com zoom acima de 100%: rola a folha. A caneta não é afetada. */
     const touches=new Map();let pinch=null,zoomPend=false;let lastPenAt=0;
@@ -1652,7 +1676,7 @@ function vNotes(){
       else if(touches.size===1&&S.inkZoom>1&&cv.parentNode){cv.parentNode.scrollLeft-=e.clientX-prev.x;cv.parentNode.scrollTop-=e.clientY-prev.y}});
     const touchEnd=e=>{if(e.pointerType!=='touch')return;touches.delete(e.pointerId);if(touches.size<2){pinch=null;if(zoomPend)zoomSet(S.inkZoom)}};
     onInk('pointerup',touchEnd);onInk('pointercancel',touchEnd);
-    const end=()=>{clearTimeout(pressT);pressT=null;penWait=false;viaBtn=false;
+    const end=()=>{clearTimeout(pressT);pressT=null;penWait=false;viaBtn=false;prevista=[];
       if(imgDrag){if(!imgDrag.moved)hist.undo.pop();imgDrag=null;save();paintBar();return}
       if(lassoPts){const poly=lassoPts;lassoPts=null;sel=cur.ink.map((st,i)=>st.p.some(p=>inPoly(p[0],p[1],poly))?i:-1).filter(i=>i>=0);paintBar();draw();return}
       if(moving){if(moving.out)cur={...cur,ink:moving.out};const moved=moving.moved;if(!moved)hist.undo.pop();moving=null;origInk=null;draw();if(moved)save();paintBar();return}
@@ -1699,13 +1723,7 @@ function vNotes(){
     const movePage=(i,d)=>{const j=i+d;if(j<0||j>=cur.pages.length)return;syncPages();const np=[...cur.pages],here=np[cur.pg];[np[i],np[j]]=[np[j],np[i]];cur={...cur,pages:np,pg:np.indexOf(here)};save();paintBar()};
     const dupPage=i=>{if(cur.pages.length>=PMAX){say('Limite de '+PMAX+' páginas por nota.');return}syncPages();const p=cur.pages[i],copy={ink:clone(p.ink),images:(p.images||[]).map(im=>({...im,id:uid()})),texts:(p.texts||[]).map(t=>({...t,id:uid()}))};
       const np=[...cur.pages];np.splice(i+1,0,copy);cur={...cur,pages:np,pg:i<cur.pg?cur.pg+1:cur.pg};save();paintBar()};
-    const thumb=page=>{const c=document.createElement('canvas');c.width=300;c.height=424;
-      const paint=()=>{const x=c.getContext&&c.getContext('2d');if(!x)return;let H=1414;for(const st of page.ink||[])for(const p of st.p)if(p[1]+40>H)H=p[1]+40;for(const im of page.images||[])if(im.y+im.h>H)H=im.y+im.h;
-        const k=Math.min(300/INK_UNIT,424/H);x.setTransform(1,0,0,1,0,0);x.fillStyle='#ffffff';x.fillRect(0,0,300,424);x.setTransform(k,0,0,k,0,0);
-        for(const im of page.images||[]){const el=getImg(im);if(!el)continue;if(el.complete&&el.naturalWidth)x.drawImage(el,im.x,im.y,im.w,im.h);else el.onload=paint}
-        for(const st of inkOrder(page.ink||[]))paintStroke(x,(INK_KINDS[st.k]||{}).hl?st:{...st,s:(st.s||1)*2});
-        for(const tx of page.texts||[]){x.fillStyle='#111111';x.font=(tx.s||18)+'px sans-serif';String(tx.t||'').split('\n').forEach((ln,i)=>x.fillText(ln,tx.x,tx.y+(tx.s||18)*(i+1)))}};
-      paint();return c};
+    const thumb=miniPagina;
     const openPages=()=>{const dlg=$('pgd'),ro=S.noteRO===cur.id;syncPages();
       const fill=()=>{const n=cur.pages.length,act=(label,txt,fn,dis)=>h('button',{class:'btn',type:'button','aria-label':label,title:label,disabled:!!dis||ro,onclick:()=>{fn();if(dlg.open)fill()}},txt);
         dlg.replaceChildren(h('h2',{id:'pgttl'},'Páginas ('+n+')'),
@@ -1806,7 +1824,35 @@ function vNotes(){
     setTimeout(draw,0);
    }
   }
-  return h('div',{},h('div',{class:'nbar'},fld('busca',q),h('button',{class:'gbtn',type:'button',onclick:()=>newNoteNow()},ic('mais'),h('span',{},'Nova nota (Ctrl+N)'))),h('div',{class:'nsplit'},list,ed))}
+  const pdfIn=h('input',{type:'file',accept:'application/pdf,.pdf',style:'display:none',onchange:e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(f)guard(()=>notaDePdf(f))}});
+  const troca=h('div',{class:'ntroca'},h('button',{class:'btn',type:'button',onclick:()=>pdfIn.click()},ic('pdf'),h('span',{},'Importar PDF')),
+   h('button',{class:'btn',type:'button','data-vista':'1',onclick:()=>guard(async()=>{await saveSettings({noteView:grade?'lista':'grade'});S.nsel=null;S.listOnly=grade?false:true;render()})},grade?'Ver em lista':'Ver em grade'),
+   pdfIn);
+  const aberta=grade&&n;
+  const naFolha=!!(n&&S.settings.noteMode==='caneta'&&isTabletW());
+  if(n&&isTabletW()){const lado=h('button',{class:'btn','data-lado':'1',type:'button','aria-pressed':S.settings.lado?'true':'false',onclick:()=>guard(async()=>{await saveSettings({lado:!S.settings.lado});render()})},'Tarefas ao lado');
+   /* na folha da caneta o botão entra na linha de cima, sem roubar altura */
+   const topo=naFolha&&ed.querySelector&&ed.querySelector('.nedtop');if(topo)topo.insertBefore(lado,topo.lastElementChild);else troca.append(lado)}
+  if(n&&isTabletW()&&S.settings.lado){ed.className+=' comlado';ed.append(painelTarefas())}
+  if(aberta){ed.className+=' notagrade';ed.prepend(h('div',{class:'nvolta'},h('button',{class:'btn',type:'button',onclick:()=>{S.nsel=null;S.listOnly=true;render()}},'‹ Voltar à grade')))}
+  return h('div',{},h('div',{class:'nbar'},fld('busca',q),h('button',{class:'gbtn',type:'button',onclick:()=>newNoteNow()},ic('mais'),h('span',{},'Nova nota (Ctrl+N)'))),naFolha?null:troca,h('div',{class:'nsplit'+(grade?' modograde':'')},aberta?null:list,grade&&!n?null:ed))}
+ async function notaDePdf(f){
+  toast('Abrindo PDF…');const{pages,total}=await pdfParaPaginas(f,toast);
+  const nn=newNote();nn.title=(f.name||'PDF').replace(/\.pdf$/i,'').slice(0,NT_MAX);nn.pages=pages;nn.ink=pages[0].ink;
+  if(isTabletW())await saveSettings({noteMode:'caneta'});
+  const r=await saveNote(nn);if(!r.ok)throw new Error(Object.values(r.errors)[0]);
+  S.nsel=r.note.id;S.listOnly=false;S.view='notes';S.nq='';S.nfolder='';render();
+  toast(total>pages.length?'Importadas as primeiras '+pages.length+' de '+total+' páginas.':'PDF importado: '+pages.length+' página(s).')}
+ /* Tarefas de hoje e atrasadas ao lado da nota; atualiza sozinho, sem redesenhar a folha */
+ function painelTarefas(){
+  const box=h('aside',{class:'lado','aria-label':'Tarefas de hoje'}),lista=h('div',{class:'ladol'});
+  const pinta=()=>{const L=tarefasAoLado(S.tasks,today());
+   lista.replaceChildren(...(L.length?L.map(t=>h('div',{class:'ladoi'},h('input',{type:'checkbox','aria-label':'Concluir: '+t.title,onchange:()=>guard(async()=>{const r=await toggleDone(t);if(!r.ok)say(Object.values(r.errors)[0]);pinta()})}),
+     h('button',{type:'button',onclick:()=>openTask(t)},h('span',{},t.title),h('small',{class:t.dueDate<today()?'atr':''},fmt(t.dueDate)+(t.dueTime?' '+t.dueTime:''))))):[h('p',{class:'mut'},'Nada para hoje.')]))};
+  const inp=h('input',{type:'text','aria-label':'Nova tarefa para hoje',placeholder:'Nova tarefa…',maxlength:'200'});
+  box.append(h('h3',{},'Hoje e atrasadas'),h('form',{onsubmit:e=>{e.preventDefault();const q=parseQuick(inp.value,today(),S.cats);if(!q.title)return;
+    guard(async()=>{const r=await saveTask({title:q.title,notes:'',priority:q.priority,status:'todo',dueDate:q.dueDate||today(),dueTime:q.dueTime,categoryId:q.categoryId,tags:q.tags,subtasks:[],recurrence:null});if(!r.ok){say(Object.values(r.errors)[0]);return}inp.value='';pinta()})}},inp,h('button',{class:'btn pri',type:'submit','aria-label':'Adicionar'},'+')),lista);
+  pinta();return box}
  function vTrashNotes(){
   const L=S.notes.filter(n=>n.deletedAt).sort((a,b)=>b.deletedAt.localeCompare(a.deletedAt));
   return h('div',{},h('h2',{style:'font-size:1.05rem;margin:20px 0 8px'},'Notas na lixeira ('+L.length+')'),
@@ -2218,7 +2264,7 @@ function vNotes(){
    h('div',{class:'row'},h('button',{class:'btn pri',type:'button',onclick:exportNow},'Exportar backup (JSON)'),h('button',{class:'btn',type:'button',onclick:()=>$('imf').click()},'Importar backup…')),
    h('label',{for:'s-bk'},'Avisar quando o último backup tiver mais de (dias)'),dn,
    h('p',{class:'mut'},'A importação substitui todos os dados atuais. O arquivo de backup fica em texto claro: guarde-o em local seguro.'),
-   h('p',{class:'mut'},'Se você mover ou renomear este arquivo, alguns navegadores passam a tratá-lo como um novo local de armazenamento e os dados deixam de aparecer: exporte um backup antes.'),h('p',{class:'mut'},'Armazenamento em uso: '+S.storage+'.'),h('p',{class:'mut'},'Os dados ficam somente neste navegador. O aplicativo não faz requisições de rede.'),h('p',{class:'mut'},'Tarefas v4.7.0 · busca, semana, gestos e barra inferior'))}
+   h('p',{class:'mut'},'Se você mover ou renomear este arquivo, alguns navegadores passam a tratá-lo como um novo local de armazenamento e os dados deixam de aparecer: exporte um backup antes.'),h('p',{class:'mut'},'Armazenamento em uso: '+S.storage+'.'),h('p',{class:'mut'},'Os dados ficam somente neste navegador. O aplicativo não faz requisições de rede.'),h('p',{class:'mut'},'Tarefas v4.8.0 · PDF, grade de notas e tarefas ao lado'))}
 
  /* O Android amplia todo texto conforme a fonte do sistema, sem ampliar as molduras. SYSK é essa ampliação, medida
     com a fonte embutida (largura conhecida); os tamanhos do app são divididos por ela. Quem amplia o texto é Ajustes > Tamanho do texto. */
@@ -2243,7 +2289,7 @@ function vNotes(){
  const avisar=t=>{const a=$('aviso');if(!a)return;a.textContent=t;a.hidden=false;clearTimeout(avisoId);avisoId=setTimeout(()=>{a.hidden=true;saindo=false},2600)};
  const menuAberto=()=>/navopen/.test(document.getElementById('app').className||'');
  const abertos=()=>[...document.querySelectorAll('dialog[open]')];
- const folha=()=>document.querySelector('.neditor.inkfull');
+ const folha=()=>document.querySelector('.neditor.inkfull,.neditor.notagrade');
  const camadas=()=>1+(S.view!=='notes'?1:0)+(folha()?1:0)+(menuAberto()?1:0)+abertos().length;
  const acertar=()=>{if(!armado||pular)return;const q=camadas();try{
    if(q>nivel){while(nivel<q)history.pushState({tarefas:++nivel},'')}
@@ -2419,10 +2465,10 @@ function vNotes(){
   const m=await (await c.match(meta)).json(),base=meta.url.slice(0,-9),arqs=[];
   for(let i=0;i<m.files.length;i++){const r=await c.match(base+'f'+i);if(r){const b=await r.blob();arqs.push(new File([b],m.files[i].name,{type:m.files[i].type}))}}
   const limpar=async()=>{for(const k of await c.keys())if(k.url.startsWith(base))await c.delete(k)};
-  const imgs=arqs.filter(a=>/^image\/(jpeg|png|webp)$/i.test(a.type)),txts=arqs.filter(a=>a.type==='text/plain'),ignorados=arqs.length-imgs.length-txts.length;
+  const imgs=arqs.filter(a=>/^image\/(jpeg|png|webp)$/i.test(a.type)),txts=arqs.filter(a=>a.type==='text/plain'),pdfs=arqs.filter(a=>a.type==='application/pdf'),ignorados=arqs.length-imgs.length-txts.length-pdfs.length;
   let texto=[m.title,m.text,m.url].map(x=>(x||'').trim()).filter((x,i,a)=>x&&a.indexOf(x)===i).join('\n');
   for(const a of txts)texto+=(texto?'\n\n':'')+(await a.text());
-  const titulo=((texto.split('\n')[0]||'').trim()||(imgs.length?'Foto recebida':'Conteúdo recebido')).slice(0,100);
+  const titulo=((texto.split('\n')[0]||'').trim()||(imgs.length?'Foto recebida':pdfs.length?pdfs[0].name:'Conteúdo recebido')).slice(0,100);
   const d=h('dialog',{class:'shr','aria-label':'Conteúdo recebido'});let ocupado=false;
   d.addEventListener('close',()=>d.remove());
   const feito=async aviso=>{await limpar();d.close();render();toast(aviso);setTimeout(receberPendentes,400)};
@@ -2439,10 +2485,11 @@ function vNotes(){
     n.pages=[{ink:[],images:lista,texts:[]}];await saveSettings({noteMode:'caneta'})}
    const r=await saveNote(n);if(!r.ok)throw new Error(Object.values(r.errors)[0]);
    S.nsel=r.note.id;S.listOnly=false;S.view='notes';S.nq='';S.nfolder='';await feito('Nota criada.')});
-  const notaOk=!imgs.length||isTabletW();
+  const notaOk=!pdfs.length&&(!imgs.length||isTabletW());
+  const comoPdf=uma(async()=>{await notaDePdf(pdfs[0]);await feito('Nota criada com o PDF.')});
   d.append(...[h('h2',{},'Conteúdo recebido'),h('p',{class:'mut'},titulo),imgs.length?h('p',{class:'mut'},imgs.length+' imagem(ns)'):null,
    ignorados?h('p',{class:'mut'},ignorados+' arquivo(s) de formato não aceito foram ignorados.'):null,
-   h('div',{class:'row'},notaOk?h('button',{class:'btn pri',type:'button',onclick:comoNota},'Criar nota'):null,h('button',{class:notaOk?'btn':'btn pri',type:'button',onclick:comoTarefa},'Criar tarefa'),
+   h('div',{class:'row'},pdfs.length?h('button',{class:'btn pri','data-pdf':'1',type:'button',onclick:comoPdf},'Abrir PDF como nota'):null,notaOk?h('button',{class:'btn pri',type:'button',onclick:comoNota},'Criar nota'):null,pdfs.length?null:h('button',{class:notaOk?'btn':'btn pri',type:'button',onclick:comoTarefa},'Criar tarefa'),
     h('button',{class:'btn dg',type:'button',onclick:uma(async()=>{if(confirm('Descartar o conteúdo recebido?'))await feito('Descartado.')})},'Descartar'),
     h('button',{class:'btn',type:'button',onclick:()=>d.close()},'Depois'))].filter(Boolean));
   document.body.append(d);d.showModal()}
@@ -2638,7 +2685,40 @@ async function salvarFiltro(nome,f){const n=String(nome||'').trim().slice(0,30);
  await saveSettings({filtros:old?L.map(x=>x.id===old.id?novo:x):[...L,novo]});return{ok:true}}
 const removerFiltro=id=>saveSettings({filtros:limpaFiltros(S.settings.filtros).filter(x=>x.id!==id)});
 
-const api={semanaDe,adiarData,gesto,aplicarGesto,desfazerGesto,buscaGeral,juntaOcr,salvarFiltro,removerFiltro,noteLive,agRegra,mapsHref,vOc,ocTexto,relatorioTexto,saveOc,removeOc,restoreOc,purgeOc,parseQuick,taskText,listText,mailHref,agLink,agIcs,validDate,vTask,vCat,Store,S,load,saveTask,toggleDone,removeTask,saveCat,removeCat,saveSettings,today,filterTasks,addD,newF,restoreTask,purgeTask,emptyTrash,purgeExpired,nextDate,dow,sections,recLabel,normRec,monthGrid,groupByDue,recompressPhotos,mergeBackup,dueAlerts,overdueDigest,sendNotif,ocrLines,estimateBackupMB,newNote,saveNote,setNoteDeleted,purgeNotes,purgeNote,noteLive,noteTitle,buildBackupAsync,checkStage,compressImage,commitPhotos,commitAtt,readAtt,validInk,inkToImage,validateBackup,buildBackup,applyImport,reloadState,backupStatus,completedSeries,punctuality,distribution,windowOf,fmtDT};
+/* Bloco 4: PDF na nota, tarefas ao lado e traço previsto */
+function pdfPagina(pw,ph){let w=1000,hh=1000*ph/pw;if(hh>2000){hh=2000;w=2000*pw/ph}return{x:Math.round((1000-w)/2),y:0,w:Math.round(w),h:Math.round(hh)}}
+function tarefasAoLado(ts,td){const k=t=>t.dueDate+' '+(t.dueTime||'99');return ts.filter(t=>!t.deletedAt&&!t.archivedAt&&t.status!=='done'&&t.dueDate&&t.dueDate<=td).sort((a,b)=>k(a).localeCompare(k(b)))}
+function caudaPrevista(st,prev){if(!st||!prev||!prev.length)return null;const k=INK_KINDS[st.k]||INK_KINDS.esferografica;if(k.alpha!=null||k.dash)return null;
+ const u=st.p[st.p.length-1],bons=prev.slice(0,3).filter(q=>Math.hypot(q[0]-u[0],q[1]-u[1])<=60);return bons.length?{...st,p:[u,...bons]}:null}
+const PDF_MAX=30;let pdfLib=null;
+async function pdfCarregar(){if(pdfLib)return pdfLib;
+ try{const m=await import(new URL('./vendor/pdf.min.mjs',document.baseURI).href);m.GlobalWorkerOptions.workerSrc=new URL('./vendor/pdf.worker.min.mjs',document.baseURI).href;return pdfLib=m}
+ catch(e){throw new Error('A importação de PDF só funciona no app instalado pelo site, não neste arquivo avulso.')}}
+async function pdfParaPaginas(arq,aviso){
+ if(arq.size>25*1048576)throw new Error('PDF acima de 25 MB.');
+ const lib=await pdfCarregar();let doc;
+ try{doc=await lib.getDocument({data:new Uint8Array(await arq.arrayBuffer()),isEvalSupported:false}).promise}
+ catch(e){throw new Error(e&&e.name==='PasswordException'?'Este PDF é protegido por senha.':'Não foi possível ler este PDF.')}
+ const total=doc.numPages,n=Math.min(total,PDF_MAX),pages=[];
+ try{for(let i=1;i<=n;i++){if(aviso)aviso('Importando página '+i+' de '+n+'…');
+  const pg=await doc.getPage(i),v0=pg.getViewport({scale:1}),r=pdfPagina(v0.width,v0.height);let data='';
+  for(const[larg,q]of[[1240,0.8],[1240,0.65],[1000,0.65],[850,0.5],[650,0.45]]){
+   const vp=pg.getViewport({scale:larg*(r.w/1000)/v0.width}),c=document.createElement('canvas');c.width=Math.ceil(vp.width);c.height=Math.ceil(vp.height);
+   const cx=c.getContext('2d');cx.fillStyle='#ffffff';cx.fillRect(0,0,c.width,c.height);await pg.render({canvasContext:cx,viewport:vp}).promise;
+   data=c.toDataURL('image/jpeg',q);if(data.length<=320000)break}
+  pages.push({ink:[],images:[{id:uid(),x:r.x,y:r.y,w:r.w,h:r.h,data,bg:true}],texts:[]})}}
+ finally{await doc.destroy()}
+ return{pages,total}}
+/* Miniatura de uma página (páginas da nota e grade de notas) */
+function miniPagina(page){const c=document.createElement('canvas');c.width=300;c.height=424;
+ const paint=()=>{const x=c.getContext&&c.getContext('2d');if(!x)return;let H=1414;for(const st of page.ink||[])for(const p of st.p)if(p[1]+40>H)H=p[1]+40;for(const im of page.images||[])if(im.y+im.h>H)H=im.y+im.h;
+  const k=Math.min(300/INK_UNIT,424/H);x.setTransform(1,0,0,1,0,0);x.fillStyle='#ffffff';x.fillRect(0,0,300,424);x.setTransform(k,0,0,k,0,0);
+  for(const im of page.images||[]){const el=getImg(im);if(!el)continue;if(el.complete&&el.naturalWidth)x.drawImage(el,im.x,im.y,im.w,im.h);else el.addEventListener('load',paint,{once:true})}
+  for(const st of inkOrder(page.ink||[]))paintStroke(x,(INK_KINDS[st.k]||{}).hl?st:{...st,s:(st.s||1)*2});
+  for(const tx of page.texts||[]){x.fillStyle='#111111';x.font=(tx.s||18)+'px sans-serif';String(tx.t||'').split('\n').forEach((ln,i)=>x.fillText(ln,tx.x,tx.y+(tx.s||18)*(i+1)))}};
+ paint();return c}
+const temPdf=n=>pagesOf(n).some(p=>p.images.some(i=>i.bg));
+const api={pdfPagina,tarefasAoLado,caudaPrevista,semanaDe,adiarData,gesto,aplicarGesto,desfazerGesto,buscaGeral,juntaOcr,salvarFiltro,removerFiltro,noteLive,agRegra,mapsHref,vOc,ocTexto,relatorioTexto,saveOc,removeOc,restoreOc,purgeOc,parseQuick,taskText,listText,mailHref,agLink,agIcs,validDate,vTask,vCat,Store,S,load,saveTask,toggleDone,removeTask,saveCat,removeCat,saveSettings,today,filterTasks,addD,newF,restoreTask,purgeTask,emptyTrash,purgeExpired,nextDate,dow,sections,recLabel,normRec,monthGrid,groupByDue,recompressPhotos,mergeBackup,dueAlerts,overdueDigest,sendNotif,ocrLines,estimateBackupMB,newNote,saveNote,setNoteDeleted,purgeNotes,purgeNote,noteLive,noteTitle,buildBackupAsync,checkStage,compressImage,commitPhotos,commitAtt,readAtt,validInk,inkToImage,validateBackup,buildBackup,applyImport,reloadState,backupStatus,completedSeries,punctuality,distribution,windowOf,fmtDT};
 if(typeof document==='undefined')globalThis.__TAREFAS__=api;else boot();
 })();
 </script>
