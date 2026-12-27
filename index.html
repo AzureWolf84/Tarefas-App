@@ -846,7 +846,7 @@ function gcQuando(x){if(!x)return null;if(x.date)return{d:x.date,h:''};const v=n
 function gcDoEvento(e){const q=gcQuando(e.start);if(!q)return null;let t=String(e.summary||'').trim();const feita=t.startsWith('✓');if(feita)t=t.slice(1).trim();return JSON.stringify([t.slice(0,200)||'(sem título)',q.d,q.h,feita])}
 /* corpo do evento; a duração que a pessoa definiu no Google é mantida */
 function gcCorpo(t,ev){
- const corpo={summary:(t.status==='done'?'✓ ':'')+t.title,extendedProperties:{private:{tarefaId:t.id}}};
+ const corpo={summary:(t.status==='done'?'✓ ':'')+t.title,extendedProperties:{private:{tarefaId:t.id,estado:gcDaTarefa(t)}}};
  if(!t.dueTime){let n=1;if(ev&&ev.start&&ev.start.date&&ev.end&&ev.end.date)n=Math.max(1,Math.round((Date.parse(ev.end.date)-Date.parse(ev.start.date))/864e5));
   corpo.start={date:t.dueDate,dateTime:null,timeZone:null};corpo.end={date:addD(t.dueDate,n),dateTime:null,timeZone:null};return corpo}
  let dur=30;if(ev&&ev.start&&ev.start.dateTime&&ev.end&&ev.end.dateTime){const d=(Date.parse(ev.end.dateTime)-Date.parse(ev.start.dateTime))/6e4;if(d>0)dur=d}
@@ -904,10 +904,15 @@ async function gcRodar(req,{confirmar=()=>false}){
   const la=gcDoEvento(e);if(!la){res.ignorados++;continue}
   if(la===aqui){map[id].h=aqui;continue}
   const mudouAqui=aqui!==m.h,mudouLa=la!==m.h;
-  const vaiAqui=mudouLa&&(!mudouAqui||Date.parse(e.updated)>Date.parse(t.updatedAt));
+  /* só "mudou aqui" mas o evento é bem mais novo que o registro: foi a sincronização entre aparelhos que trouxe uma cópia sem a alteração feita no Google */
+  const vaiAqui=mudouLa&&!mudouAqui?true:Date.parse(e.updated)-Date.parse(t.updatedAt)>(mudouLa?0:120000);
   if(vaiAqui){const[title,dueDate,dueTime,feita]=JSON.parse(la);
-   const r=await saveTask({...t,title,dueDate,dueTime:dueTime||null,status:feita?'done':(t.status==='done'?'todo':t.status)});
+   /* ✓ vindo do app: o aparelho de origem já gerou a próxima ocorrência. Marcado à mão no Google: id previsível, igual em todos os aparelhos */
+   const doApp=((e.extendedProperties||{}).private||{}).estado===la;
+   const r=await saveTask({...t,title,dueDate,dueTime:dueTime||null,status:feita?'done':(t.status==='done'?'todo':t.status),semProxima:doApp,proxId:t.id.slice(0,40)+'-'+t.dueDate.replace(/-/g,'')});
    if(!r.ok){res.ignorados++;continue}
+   /* não "envelhece para frente": a cópia completa de outro aparelho continua valendo mais */
+   r.task.updatedAt=t.updatedAt;await Store.put('tasks',r.task);
    map[id]={ev:e.id,h:gcDaTarefa(r.task)};res.recebidos++}
   else if(mudouAqui){await req('PATCH',base+'/'+encodeURIComponent(e.id),gcCorpo(t,e));map[id]={ev:e.id,h:aqui};res.atualizados++}
   await grava()}
@@ -1480,7 +1485,8 @@ async function saveTask(d){
  const f={title:d.title.trim(),local:String(d.local||'').trim(),notes:d.notes||'',priority:d.priority,status:d.status,dueDate:d.dueDate||null,dueTime:d.dueDate&&d.dueTime?d.dueTime:null,categoryId:d.categoryId||null,tags,subtasks,recurrence,seriesId:recurrence?((old&&old.seriesId)||uid()):null,noteId:d.noteId!==undefined?(d.noteId||null):(old?old.noteId||null:null),archivedAt:d.status==='done'?(d.archivedAt!==undefined?(d.archivedAt||null):((old&&old.archivedAt)||null)):null};
  const t=stamp(old?{...old,...f,updatedAt:now}:{...f,id:d.idNovo||uid(),order:Date.now(),createdAt:now,updatedAt:d.idNovo?'1970-01-01T00:00:00.000Z':now,completedAt:null,completedDate:null,deletedAt:null},now);
  if(old&&old.status==='done'&&t.status!=='done'&&old.seriesId&&openSibling(old))return{ok:false,errors:{status:'Não é possível reabrir: a próxima ocorrência desta série já está aberta.'}};
- const nx=t.status==='done'&&(!old||old.status!=='done')&&t.recurrence?nextOcc(t,now):null;
+ let nx=!d.semProxima&&t.status==='done'&&(!old||old.status!=='done')&&t.recurrence?nextOcc(t,now):null;
+ if(nx&&d.proxId){if(S.tasks.some(x=>x.id===d.proxId))nx=null;else nx.id=d.proxId}
  await Store.putMany('tasks',nx?[t,nx]:[t]);
  S.tasks=(old?S.tasks.map(x=>x.id===t.id?t:x):[...S.tasks,t]).concat(nx?[nx]:[]);
  return{ok:true,task:t,next:nx}}
@@ -2549,7 +2555,7 @@ function vNotes(){
    h('div',{class:'row'},h('button',{class:'btn pri',type:'button',onclick:exportNow},'Exportar backup (JSON)'),h('button',{class:'btn',type:'button',onclick:()=>$('imf').click()},'Importar backup…')),
    h('label',{for:'s-bk'},'Avisar quando o último backup tiver mais de (dias)'),dn,
    h('p',{class:'mut'},'A importação substitui todos os dados atuais. O arquivo de backup fica em texto claro: guarde-o em local seguro.'),
-   h('p',{class:'mut'},'Se você mover ou renomear este arquivo, alguns navegadores passam a tratá-lo como um novo local de armazenamento e os dados deixam de aparecer: exporte um backup antes.'),h('p',{class:'mut'},'Armazenamento em uso: '+S.storage+'.'),h('p',{class:'mut'},'Os dados ficam somente neste navegador. O aplicativo não faz requisições de rede.'),h('p',{class:'mut'},'Tarefas v4.11.0 · Google Agenda'))}
+   h('p',{class:'mut'},'Se você mover ou renomear este arquivo, alguns navegadores passam a tratá-lo como um novo local de armazenamento e os dados deixam de aparecer: exporte um backup antes.'),h('p',{class:'mut'},'Armazenamento em uso: '+S.storage+'.'),h('p',{class:'mut'},'Os dados ficam somente neste navegador. O aplicativo não faz requisições de rede.'),h('p',{class:'mut'},'Tarefas v4.11.1 · Google Agenda'))}
 
  /* O Android amplia todo texto conforme a fonte do sistema, sem ampliar as molduras. SYSK é essa ampliação, medida
     com a fonte embutida (largura conhecida); os tamanhos do app são divididos por ela. Quem amplia o texto é Ajustes > Tamanho do texto. */
