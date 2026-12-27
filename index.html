@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src blob:; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src 'self' blob: data:; font-src data:; manifest-src 'self'; worker-src 'self' blob:; connect-src https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src blob:; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://accounts.google.com/gsi/client 'wasm-unsafe-eval'; frame-src https://accounts.google.com/gsi/; style-src 'unsafe-inline'; img-src 'self' blob: data:; font-src data:; manifest-src 'self'; worker-src 'self' blob:; connect-src https://cdn.jsdelivr.net https://www.googleapis.com https://accounts.google.com/gsi/; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Tarefas</title>
 <meta name="claude:search" content="Aplicativo de tarefas e notas em português, com Kanban, lista de tarefas, calendário, indicadores, categorias e notas em texto ou com caneta. Visual azul escuro neon com botão verde. Funciona sem internet e guarda os dados só no navegador. Também chamado de to-do, bloco de notas, agenda.">
@@ -830,11 +830,99 @@ const limpaAgenda=a=>{const isD=x=>typeof x==='string'&&/^\d{4}-\d\d-\d\d$/.test
   for(const e of c.eventos){if(!e||!isD(e.d)||!isD(e.fd))return null;
    const r=e.rr;if(r&&!(['DAILY','WEEKLY','MONTHLY','YEARLY'].includes(r.f)&&Number.isInteger(r.i)&&r.i>=1))return null;
    ev.push({uid:tx(e.uid,200),t:tx(e.t,200),loc:tx(e.loc,200),d:e.d,h:tx(e.h,5),fd:e.fd,fh:tx(e.fh,5),rr:r?{f:r.f,i:r.i,n:Number(r.n)||0,ate:tx(r.ate,10),dias:Array.isArray(r.dias)?r.dias:null,md:Array.isArray(r.md)?r.md:null,mes:Number(r.mes)||0}:null,ex:Array.isArray(e.ex)?e.ex.filter(isD).slice(0,500):[],rid:isD(e.rid)?e.rid:'',cancel:!!e.cancel})}
-  out.push({nome:tx(c.nome,80),eventos:ev,parciais:Number(c.parciais)||0})}
+  out.push({nome:tx(c.nome,80),eventos:ev,parciais:Number(c.parciais)||0,...(c.g?{g:true}:{})})}
  return out};
 async function guardaAgenda(a){await Store.put('meta',{key:'agenda',value:a});S.agenda=a}
 async function salvarAgenda(c){const a=[...(S.agenda||[]).filter(x=>x.nome!==c.nome),c];if(a.length>20)throw new Error('Limite de 20 agendas. Remova uma antes.');await guardaAgenda(a)}
 const removerAgenda=nome=>guardaAgenda((S.agenda||[]).filter(x=>x.nome!==nome));
+/* ===== Google Agenda (v4.11.0): nos dois sentidos só na agenda própria "Tarefas"; as demais são lidas ===== */
+const GC_MARCA='Criada pelo app Tarefas',GC_ESCOPOS='https://www.googleapis.com/auth/calendar.app.created https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events.readonly';
+const gcTz=()=>Intl.DateTimeFormat().resolvedOptions().timeZone||'America/Sao_Paulo';
+const gcLe=async()=>((await Store.all('meta')).find(x=>x.key==='gcal')||{}).value||{};
+const gcGrava=v=>Store.put('meta',{key:'gcal',value:v});
+/* estado comparável dos dois lados: título, data, hora e concluída */
+const gcDaTarefa=t=>JSON.stringify([t.title,t.dueDate,t.dueTime||'',t.status==='done']);
+function gcQuando(x){if(!x)return null;if(x.date)return{d:x.date,h:''};const v=new Date(x.dateTime);if(isNaN(v))return null;return{d:v.getFullYear()+'-'+pad(v.getMonth()+1)+'-'+pad(v.getDate()),h:pad(v.getHours())+':'+pad(v.getMinutes())}}
+function gcDoEvento(e){const q=gcQuando(e.start);if(!q)return null;let t=String(e.summary||'').trim();const feita=t.startsWith('✓');if(feita)t=t.slice(1).trim();return JSON.stringify([t.slice(0,200)||'(sem título)',q.d,q.h,feita])}
+/* corpo do evento; a duração que a pessoa definiu no Google é mantida */
+function gcCorpo(t,ev){
+ const corpo={summary:(t.status==='done'?'✓ ':'')+t.title,extendedProperties:{private:{tarefaId:t.id}}};
+ if(!t.dueTime){let n=1;if(ev&&ev.start&&ev.start.date&&ev.end&&ev.end.date)n=Math.max(1,Math.round((Date.parse(ev.end.date)-Date.parse(ev.start.date))/864e5));
+  corpo.start={date:t.dueDate,dateTime:null,timeZone:null};corpo.end={date:addD(t.dueDate,n),dateTime:null,timeZone:null};return corpo}
+ let dur=30;if(ev&&ev.start&&ev.start.dateTime&&ev.end&&ev.end.dateTime){const d=(Date.parse(ev.end.dateTime)-Date.parse(ev.start.dateTime))/6e4;if(d>0)dur=d}
+ const [y,m,d]=t.dueDate.split('-').map(Number),[H,M]=t.dueTime.split(':').map(Number),f=new Date(Date.UTC(y,m-1,d,H,M+dur));
+ corpo.start={dateTime:t.dueDate+'T'+t.dueTime+':00',date:null,timeZone:gcTz()};corpo.end={dateTime:f.toISOString().slice(0,19),date:null,timeZone:gcTz()};return corpo}
+const gcSemNulos=c=>{for(const k of['start','end'])for(const x in c[k])if(c[k][x]===null)delete c[k][x];return c};
+async function gcPaginas(req,caminho){const out=[];let pg='';do{const r=await req('GET',caminho+(pg?'&pageToken='+encodeURIComponent(pg):''));out.push(...(r.items||[]));pg=r.nextPageToken||''}while(pg&&out.length<20000);return out}
+let gcEmCurso=null;
+function gcalSync(req,o){return gcEmCurso||(gcEmCurso=gcRodar(req,o||{}).finally(()=>{gcEmCurso=null}))}
+async function gcRodar(req,{confirmar=()=>false}){
+ const res={criados:0,atualizados:0,removidos:0,importados:0,recebidos:0,ignorados:0,outras:0,avisos:[]};
+ const g=await gcLe();let map={...(g.map||{})};
+ const listas=await gcPaginas(req,'/users/me/calendarList?maxResults=250');
+ let cal=listas.find(c=>c.id===g.calId)||listas.find(c=>String(c.description||'').includes(GC_MARCA));
+ if(!cal){cal=await req('POST','/calendars',{summary:'Tarefas',description:GC_MARCA+'. Alterações aqui voltam para o app.',timeZone:gcTz()});map={}}
+ else if(g.calId&&cal.id!==g.calId)map={};
+ const base='/calendars/'+encodeURIComponent(cal.id)+'/events';
+ const eventos=await gcPaginas(req,base+'?maxResults=2500&showDeleted=true&singleEvents=false');
+ const porId=new Map(eventos.map(e=>[e.id,e]));
+ const grava=()=>gcGrava({...g,calId:cal.id,map,last:new Date().toISOString()});
+ /* liga eventos ainda sem vínculo (outro aparelho) e importa os criados no Google */
+ const ligados=new Set(Object.values(map).map(m=>m.ev));
+ for(const e of eventos){
+  if(e.status==='cancelled'||ligados.has(e.id))continue;
+  if(e.recurrence||e.recurringEventId){res.ignorados++;continue}
+  const tid=e.extendedProperties&&e.extendedProperties.private&&e.extendedProperties.private.tarefaId;
+  if(tid&&S.tasks.some(t=>t.id===tid)){const m=map[tid],v=m&&porId.get(m.ev);
+   /* só é duplicado se o evento já vinculado ainda existe; senão o outro aparelho o recriou */
+   if(v&&v.status!=='cancelled'){await req('DELETE',base+'/'+encodeURIComponent(e.id));res.removidos++}else{map[tid]={ev:e.id,h:''};ligados.add(e.id)}continue}
+  const est=gcDoEvento(e);if(!est){res.ignorados++;continue}
+  const[title,dueDate,dueTime,feita]=JSON.parse(est);
+  const r=await saveTask({title,notes:'',priority:2,status:feita?'done':'todo',dueDate,dueTime:dueTime||null,categoryId:null,tags:[],subtasks:[],recurrence:null,...(tid&&/^[\w-]{1,64}$/.test(tid)?{idNovo:tid}:{})});
+  if(!r.ok){res.ignorados++;continue}
+  map[r.task.id]={ev:e.id,h:gcDaTarefa(r.task)};ligados.add(e.id);res.importados++;
+  if(r.task.id!==tid)await req('PATCH',base+'/'+encodeURIComponent(e.id),{extendedProperties:{private:{tarefaId:r.task.id}}});await grava()}
+ /* tarefas que saíram (lixeira, excluídas ou sem prazo) */
+ const vivas=new Map(S.tasks.filter(t=>!t.deletedAt&&t.dueDate).map(t=>[t.id,t]));
+ const sairam=Object.keys(map).filter(id=>!vivas.has(id));
+ const apagam=sairam.filter(id=>{const e=porId.get(map[id].ev);return e&&e.status!=='cancelled'});
+ const liberado=!(apagam.length>5&&apagam.length*2>Object.keys(map).length)||await confirmar(apagam.length);
+ if(!liberado)res.avisos.push(apagam.length+' eventos não foram apagados no Google (você não confirmou).');
+ else for(const id of sairam){if(apagam.includes(id)){await req('DELETE',base+'/'+encodeURIComponent(map[id].ev));res.removidos++}delete map[id]}
+ /* cada tarefa com prazo */
+ for(const id of vivas.keys()){
+  /* relê: a pessoa pode ter editado enquanto a rede respondia */
+  const t=S.tasks.find(x=>x.id===id);if(!t||t.deletedAt||!t.dueDate)continue;
+  const m=map[id],aqui=gcDaTarefa(t);
+  const e=m&&porId.get(m.ev);
+  if(m&&m.fora!==undefined){if(m.fora===aqui)continue;delete map[id]}
+  else if(m&&(!e||e.status==='cancelled')){
+   if(m.h===aqui){map[id]={ev:m.ev,fora:aqui};continue}
+   delete map[id]}
+  if(!map[id]){if(t.status==='done'||t.archivedAt)continue;
+   const n=await req('POST',base,gcSemNulos(gcCorpo(t)));map[id]={ev:n.id,h:aqui};res.criados++;await grava();continue}
+  const la=gcDoEvento(e);if(!la){res.ignorados++;continue}
+  if(la===aqui){map[id].h=aqui;continue}
+  const mudouAqui=aqui!==m.h,mudouLa=la!==m.h;
+  const vaiAqui=mudouLa&&(!mudouAqui||Date.parse(e.updated)>Date.parse(t.updatedAt));
+  if(vaiAqui){const[title,dueDate,dueTime,feita]=JSON.parse(la);
+   const r=await saveTask({...t,title,dueDate,dueTime:dueTime||null,status:feita?'done':(t.status==='done'?'todo':t.status)});
+   if(!r.ok){res.ignorados++;continue}
+   map[id]={ev:e.id,h:gcDaTarefa(r.task)};res.recebidos++}
+  else if(mudouAqui){await req('PATCH',base+'/'+encodeURIComponent(e.id),gcCorpo(t,e));map[id]={ev:e.id,h:aqui};res.atualizados++}
+  await grava()}
+ await grava();
+ /* demais agendas marcadas no Google: somente leitura */
+ try{const de=new Date(Date.now()-30*864e5).toISOString(),ate=new Date(Date.now()+180*864e5).toISOString(),novas=[];
+  for(const c of listas.filter(c=>c.id!==cal.id&&c.selected).slice(0,10)){
+   const L=await gcPaginas(req,'/calendars/'+encodeURIComponent(c.id)+'/events?singleEvents=true&maxResults=2500&timeMin='+encodeURIComponent(de)+'&timeMax='+encodeURIComponent(ate));
+   const ev=[];for(const e of L){if(e.status==='cancelled')continue;const a=gcQuando(e.start),z=gcQuando(e.end);if(!a)continue;
+    let fd=z?z.d:a.d;if(!a.h&&fd>a.d)fd=addD(fd,-1);if(fd<a.d)fd=a.d;
+    ev.push({uid:String(e.id).slice(0,200),t:String(e.summary||'(sem título)').slice(0,200),loc:String(e.location||'').slice(0,200),d:a.d,h:a.h,fd,fh:z?z.h:'',rr:null,ex:[],rid:'',cancel:false});if(ev.length>=5000)break}
+   novas.push({nome:String(c.summaryOverride||c.summary||'Google').slice(0,80),eventos:ev,parciais:0,g:true})}
+  await guardaAgenda([...(S.agenda||[]).filter(c=>!c.g),...novas].slice(0,20));res.outras=novas.length}
+ catch(e){if(e.status!==403)throw e;res.avisos.push('Sem permissão para ler as outras agendas.')}
+ return res}
 /* ===== Áudios anexados a tarefas e notas (ficam só neste aparelho e no backup) ===== */
 const AUDIO_MAX=5*1048576,AUDIO_QTD=10,AUDIO_TIPOS=['audio/webm','audio/mp4','audio/ogg'];
 const audioOk=(mime,u)=>mime==='audio/webm'?u[0]===0x1a&&u[1]===0x45&&u[2]===0xdf&&u[3]===0xa3:mime==='audio/ogg'?u[0]===0x4f&&u[1]===0x67&&u[2]===0x67&&u[3]===0x53:u[4]===0x66&&u[5]===0x74&&u[6]===0x79&&u[7]===0x70;
@@ -1390,7 +1478,7 @@ async function saveTask(d){
  const recurrence=normRec(d.recurrence),e=vTask({...d,tags,subtasks,recurrence},S.cats);if(Object.keys(e).length)return{ok:false,errors:e};
  const now=new Date().toISOString(),old=d.id&&S.tasks.find(x=>x.id===d.id);
  const f={title:d.title.trim(),local:String(d.local||'').trim(),notes:d.notes||'',priority:d.priority,status:d.status,dueDate:d.dueDate||null,dueTime:d.dueDate&&d.dueTime?d.dueTime:null,categoryId:d.categoryId||null,tags,subtasks,recurrence,seriesId:recurrence?((old&&old.seriesId)||uid()):null,noteId:d.noteId!==undefined?(d.noteId||null):(old?old.noteId||null:null),archivedAt:d.status==='done'?(d.archivedAt!==undefined?(d.archivedAt||null):((old&&old.archivedAt)||null)):null};
- const t=stamp(old?{...old,...f,updatedAt:now}:{...f,id:uid(),order:Date.now(),createdAt:now,updatedAt:now,completedAt:null,completedDate:null,deletedAt:null},now);
+ const t=stamp(old?{...old,...f,updatedAt:now}:{...f,id:d.idNovo||uid(),order:Date.now(),createdAt:now,updatedAt:d.idNovo?'1970-01-01T00:00:00.000Z':now,completedAt:null,completedDate:null,deletedAt:null},now);
  if(old&&old.status==='done'&&t.status!=='done'&&old.seriesId&&openSibling(old))return{ok:false,errors:{status:'Não é possível reabrir: a próxima ocorrência desta série já está aberta.'}};
  const nx=t.status==='done'&&(!old||old.status!=='done')&&t.recurrence?nextOcc(t,now):null;
  await Store.putMany('tasks',nx?[t,nx]:[t]);
@@ -2156,6 +2244,54 @@ function vNotes(){
      if(!r.ok){const m=Object.values(r.errors)[0];say(m);alert(m);return}render();avisoDesfazer('Movida para '+fmt(dia)+': '+t.title,{antes,prox:null})})};
    alca.addEventListener('pointermove',move);alca.addEventListener('pointerup',fim);alca.addEventListener('pointercancel',fim);pintar();requestAnimationFrame(rola)})}
  const calModo=m=>guard(async()=>{await saveSettings({calModo:m});render()});
+ /* Google Agenda: o acesso (token) fica só na memória e dura cerca de 1 hora */
+ let gcTok=null,gcCli=null,gcCfg={},gcStatus='';
+ const gcAtivo=()=>!!(gcTok&&gcTok.ate>Date.now());
+ const gcScript=()=>new Promise((ok,no)=>{if(window.google&&google.accounts&&google.accounts.oauth2)return ok();
+  let e=document.getElementById('gsi');if(!e){e=document.createElement('script');e.id='gsi';e.src='https://accounts.google.com/gsi/client';e.async=true;document.head.append(e)}
+  e.addEventListener('load',()=>ok());e.addEventListener('error',()=>{e.remove();no(new Error('Sem acesso ao Google. Verifique a internet.'))})});
+ async function gcCarrega(){gcCfg=await gcLe();if(gcCfg.clientId)gcScript().catch(()=>{})}
+ async function gcReq(metodo,caminho,corpo){
+  if(!gcAtivo())throw new Error('Acesso ao Google expirou. Toque em Sincronizar de novo.');
+  const r=await fetch('https://www.googleapis.com/calendar/v3'+caminho,{method:metodo,cache:'no-store',headers:{Authorization:'Bearer '+gcTok.v,...(corpo?{'Content-Type':'application/json'}:{})},body:corpo?JSON.stringify(corpo):undefined});
+  if(metodo==='DELETE'&&(r.status===204||r.status===404||r.status===410))return null;
+  if(!r.ok){if(r.status===401)gcTok=null;let m='';try{m=(await r.json()).error.message}catch(e){}
+   const er=new Error('Google Agenda respondeu '+r.status+(m?': '+m:''));er.status=r.status;throw er}
+  return r.status===204?null:r.json()}
+ /* sincronização automática só com a tela parada, para não apagar o que está sendo digitado */
+ const gcOcioso=()=>!document.hidden&&!abertos().length&&!document.querySelector('.neditor')&&!/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement||{}).tagName||'')&&![...document.querySelectorAll('.qin')].some(i=>i.value);
+ async function gcExecuta(manual){
+  try{const r=await gcalSync(gcReq,{confirmar:n=>manual&&confirm('A sincronização vai apagar '+n+' eventos da agenda "Tarefas" no Google. Continuar?')});
+   gcCfg=await gcLe();const q=r.criados+r.atualizados+r.removidos+r.importados+r.recebidos;
+   gcStatus=['Sincronizado: '+(r.criados+r.atualizados+r.removidos)+' para o Google, '+(r.importados+r.recebidos)+' do Google.',r.ignorados?r.ignorados+' item(ns) ignorado(s), como eventos repetidos.':'',...r.avisos].filter(Boolean).join(' ');
+   if(manual){render();toast(gcStatus);say(gcStatus)}else if((q||r.outras)&&gcOcioso())render()}
+  catch(e){gcStatus=e.message;if(manual){render();alert(e.message)}}}
+ function gcConectar(){
+  if(!gcCfg.clientId){S.view='settings';render();toast('Informe o Client ID do Google em Ajustes.');return}
+  if(gcAtivo()){guard(()=>gcExecuta(true));return}
+  if(!(window.google&&google.accounts&&google.accounts.oauth2)){gcScript().then(()=>toast('Google carregado. Toque em Sincronizar de novo.')).catch(e=>alert(e.message));return}
+  try{gcCli=google.accounts.oauth2.initTokenClient({client_id:gcCfg.clientId,scope:GC_ESCOPOS,
+    callback:r=>{if(r.error){alert('O Google não autorizou: '+r.error);return}gcTok={v:r.access_token,ate:Date.now()+((+r.expires_in||3600)-60)*1000};guard(()=>gcExecuta(true))},
+    error_callback:e=>alert(e&&e.type==='popup_failed_to_open'?'O navegador bloqueou a janela do Google. Libere pop-ups para este site.':'Autorização não concluída.')});
+   gcCli.requestAccessToken()}catch(e){alert('Client ID inválido: '+e.message)}}
+ const gcDesconectar=()=>guard(async()=>{if(!confirm('Desconectar o Google neste aparelho? A agenda "Tarefas" continua no Google; as agendas lidas saem do app.'))return;
+  try{if(gcAtivo()&&window.google)google.accounts.oauth2.revoke(gcTok.v)}catch(e){}
+  gcTok=null;await gcGrava({});gcCfg={};gcStatus='';await guardaAgenda((S.agenda||[]).filter(c=>!c.g));render();toast('Google desconectado.')});
+ function gcSecao(){
+  const i=h('input',{type:'text',id:'s-gc',maxlength:'200',autocomplete:'off',spellcheck:'false',placeholder:'…apps.googleusercontent.com'});i.value=gcCfg.clientId||'';
+  const salvar=()=>guard(async()=>{const v=i.value.trim();if(v&&!/^[\w-]+\.apps\.googleusercontent\.com$/.test(v)){alert('Isso não parece um Client ID. Ele termina em .apps.googleusercontent.com (não use o client secret).');return}
+   gcTok=null;gcCfg={...(await gcLe()),clientId:v};await gcGrava(gcCfg);if(v)gcScript().catch(()=>{});render();say(v?'Client ID salvo.':'Client ID removido.')});
+  return h('div',{class:'gcal'},h('h2',{style:'font-size:1.05rem;margin:20px 0 8px'},'Google Agenda'),
+   h('p',{class:'mut'},'Envia para o Google o título e o prazo das tarefas (sem descrição, fotos ou notas). Alterações na agenda "Tarefas" voltam para o app; as outras agendas são só lidas. Sincroniza com o app aberto.'),
+   h('label',{for:'s-gc'},'Client ID do Google'),i,
+   h('div',{class:'row'},h('button',{class:'btn','data-gc':'salvar',type:'button',onclick:salvar},'Salvar Client ID'),
+    gcCfg.clientId?h('button',{class:'btn pri','data-gc':'sync',type:'button',onclick:gcConectar},gcAtivo()?'Sincronizar agora':'Conectar e sincronizar'):null,
+    gcCfg.clientId?h('button',{class:'btn dg','data-gc':'sair',type:'button',onclick:gcDesconectar},'Desconectar'):null),
+   gcStatus||gcCfg.last?h('p',{class:'mut',role:'status'},gcStatus||'Última sincronização: '+new Date(gcCfg.last).toLocaleString('pt-BR')):null)}
+ function gcIniciar(){
+  gcCarrega().catch(()=>{});
+  setInterval(()=>{if(gcAtivo()&&gcOcioso())gcExecuta(false)},5*60000);
+  document.addEventListener('visibilitychange',()=>{if(gcAtivo()&&gcOcioso())gcExecuta(false)})}
  /* Gravador: um só, independente da tela, para a gravação não se perder ao navegar */
  let grav=null;
  const mmss=ms=>{const t=Math.floor(ms/1000);return Math.floor(t/60)+':'+pad(t%60)};
@@ -2195,7 +2331,8 @@ function vNotes(){
     say(c.nome+': '+c.eventos.length+' compromisso(s) importado(s).'+(c.parciais?' '+c.parciais+' com repetição não suportada (só a 1ª data).':''))})}});
   document.body.append(i);i.click()}
  const agendaBarra=()=>h('div',{class:'agbar'},h('button',{class:'btn','data-agenda':'1',type:'button',onclick:agendaImportar},'Importar agenda (.ics)'),
-  ...(S.agenda||[]).map(c=>h('button',{class:'btn agcal',type:'button','aria-label':'Remover agenda '+c.nome,onclick:()=>guard(async()=>{if(!confirm('Remover a agenda "'+c.nome+'" do app? O calendário original não é alterado.'))return;await removerAgenda(c.nome);render()})},c.nome+' ✕')));
+  gcCfg.clientId?h('button',{class:'btn pri','data-gc':'cal',type:'button',onclick:gcConectar},'Sincronizar Google'):null,
+  ...(S.agenda||[]).filter(c=>!c.g).map(c=>h('button',{class:'btn agcal',type:'button','aria-label':'Remover agenda '+c.nome,onclick:()=>guard(async()=>{if(!confirm('Remover a agenda "'+c.nome+'" do app? O calendário original não é alterado.'))return;await removerAgenda(c.nome);render()})},c.nome+' ✕')));
  const agItem=e=>h('li',{class:'agit'},h('strong',{},e.h?e.h+(e.fim?'–'+e.fim:''):'Dia todo'),h('span',{},e.t),h('span',{class:'mut'},[e.loc,e.cal].filter(Boolean).join(' · ')));
  const modoBotoes=m=>h('div',{class:'row modos',style:'margin:0 0 8px'},...[['mes','Mês'],['semana','Semana']].map(([k,n])=>h('button',{class:'btn'+(m===k?' pri':''),type:'button','aria-pressed':String(m===k),onclick:()=>calModo(k)},n)));
  function vSemana(){
@@ -2395,6 +2532,7 @@ function vNotes(){
   const cbtn=h('button',{class:'btn',type:'button',disabled:!Store.photosOK(),onclick:()=>{if(!confirm('Recomprimir as fotos anexadas (antes e depois) em JPEG com qualidade 70% e no máximo 1280 px? A perda de qualidade é cumulativa e não se recupera. O fundo de tela não é alterado.'))return;guard(async()=>{say('Comprimindo fotos…');const r=await recompressPhotos();S.photoSet=await Store.photoTaskIds();render();const mb=x=>(x/1048576).toFixed(2)+' MB';const msg='Fotos comprimidas: '+r.n+' de '+r.total+(r.skip?' ('+r.skip+' mantida(s) por não reduzir)':'')+'. Tamanho: '+mb(r.before)+' → '+mb(r.after)+'.';say(msg);alert(msg)})}},'Comprimir fotos anexadas');
   return h('div',{},h('label',{for:'s-theme'},'Tema'),s,
    h('label',{for:'s-pdf'},'Tamanho do PDF'),h('select',{id:'s-pdf',onchange:e=>guard(async()=>{await saveSettings({pdfSize:e.target.value});say('Tamanho do PDF: '+e.target.value+'.')})},h('option',{value:'A4'},'A4'),h('option',{value:'Carta'},'Carta')),
+   gcSecao(),
    h('h2',{style:'font-size:1.05rem;margin:20px 0 8px'},'Acessibilidade'),
    h('label',{for:'s-hc'},'Alto contraste'),h('input',{type:'checkbox',id:'s-hc',checked:!!S.settings.highContrast,onchange:e=>guard(async()=>{await saveSettings({highContrast:e.target.checked});applyAccess();render();say('Alto contraste '+(e.target.checked?'ligado':'desligado')+'.')})}),
    h('label',{for:'s-ts'},'Tamanho do texto'),h('select',{id:'s-ts',onchange:e=>guard(async()=>{await saveSettings({textSize:e.target.value});applyAccess();say('Tamanho do texto alterado.')})},...['normal','grande','muito grande'].map(v=>h('option',{value:v},v))),
@@ -2411,7 +2549,7 @@ function vNotes(){
    h('div',{class:'row'},h('button',{class:'btn pri',type:'button',onclick:exportNow},'Exportar backup (JSON)'),h('button',{class:'btn',type:'button',onclick:()=>$('imf').click()},'Importar backup…')),
    h('label',{for:'s-bk'},'Avisar quando o último backup tiver mais de (dias)'),dn,
    h('p',{class:'mut'},'A importação substitui todos os dados atuais. O arquivo de backup fica em texto claro: guarde-o em local seguro.'),
-   h('p',{class:'mut'},'Se você mover ou renomear este arquivo, alguns navegadores passam a tratá-lo como um novo local de armazenamento e os dados deixam de aparecer: exporte um backup antes.'),h('p',{class:'mut'},'Armazenamento em uso: '+S.storage+'.'),h('p',{class:'mut'},'Os dados ficam somente neste navegador. O aplicativo não faz requisições de rede.'),h('p',{class:'mut'},'Tarefas v4.10.0 · ditado por voz'))}
+   h('p',{class:'mut'},'Se você mover ou renomear este arquivo, alguns navegadores passam a tratá-lo como um novo local de armazenamento e os dados deixam de aparecer: exporte um backup antes.'),h('p',{class:'mut'},'Armazenamento em uso: '+S.storage+'.'),h('p',{class:'mut'},'Os dados ficam somente neste navegador. O aplicativo não faz requisições de rede.'),h('p',{class:'mut'},'Tarefas v4.11.0 · Google Agenda'))}
 
  /* O Android amplia todo texto conforme a fonte do sistema, sem ampliar as molduras. SYSK é essa ampliação, medida
     com a fonte embutida (largura conhecida); os tamanhos do app são divididos por ela. Quem amplia o texto é Ajustes > Tamanho do texto. */
@@ -2737,7 +2875,7 @@ function vNotes(){
  {const a=new URLSearchParams(location.search).get('acao');if(a){history.replaceState(history.state,'',location.pathname+location.hash);acaoDen(a)}}
  addEventListener('message',e=>{if(e.origin===location.origin&&e.data&&typeof e.data.den==='string')acaoDen(e.data.den)});
  {if(new URLSearchParams(location.search).has('recebido'))history.replaceState(history.state,'',location.pathname+location.hash);receberPendentes().catch(()=>{})}
- notifTick();setInterval(notifTick,30000);
+ notifTick();setInterval(notifTick,30000);gcIniciar();
  const togNav=o=>{const a=document.getElementById('app'),b=document.getElementById('navtoggle');if(!a)return;a.className=(a.className||'').replace(/\s*navopen/g,'')+(o?' navopen':'');if(b)b.setAttribute('aria-expanded',String(!!o))};
  S.fecharMenu=()=>togNav(false);
  const tg=document.getElementById('navtoggle');if(tg)tg.addEventListener('click',()=>matchMedia('(min-width:769px)').matches?(S.view='settings',render()):togNav(!(document.getElementById('app').className||'').includes('navopen')));
@@ -2906,7 +3044,7 @@ function miniPagina(page){const c=document.createElement('canvas');c.width=300;c
   for(const tx of page.texts||[]){x.fillStyle='#111111';x.font=(tx.s||18)+'px sans-serif';String(tx.t||'').split('\n').forEach((ln,i)=>x.fillText(ln,tx.x,tx.y+(tx.s||18)*(i+1)))}};
  paint();return c}
 const temPdf=n=>pagesOf(n).some(p=>p.images.some(i=>i.bg));
-const api={falaParaLinha,icsLer,agendaDias,salvarAgenda,removerAgenda,guardarAudio,audiosDe,pdfPagina,tarefasAoLado,caudaPrevista,semanaDe,adiarData,gesto,aplicarGesto,desfazerGesto,buscaGeral,juntaOcr,salvarFiltro,removerFiltro,noteLive,agRegra,mapsHref,vOc,ocTexto,relatorioTexto,saveOc,removeOc,restoreOc,purgeOc,parseQuick,taskText,listText,mailHref,agLink,agIcs,validDate,vTask,vCat,Store,S,load,saveTask,toggleDone,removeTask,saveCat,removeCat,saveSettings,today,filterTasks,addD,newF,restoreTask,purgeTask,emptyTrash,purgeExpired,nextDate,dow,sections,recLabel,normRec,monthGrid,groupByDue,recompressPhotos,mergeBackup,dueAlerts,overdueDigest,sendNotif,ocrLines,estimateBackupMB,newNote,saveNote,setNoteDeleted,purgeNotes,purgeNote,noteLive,noteTitle,buildBackupAsync,checkStage,compressImage,commitPhotos,commitAtt,readAtt,validInk,inkToImage,validateBackup,buildBackup,applyImport,reloadState,backupStatus,completedSeries,punctuality,distribution,windowOf,fmtDT};
+const api={gcalSync,falaParaLinha,icsLer,agendaDias,salvarAgenda,removerAgenda,guardarAudio,audiosDe,pdfPagina,tarefasAoLado,caudaPrevista,semanaDe,adiarData,gesto,aplicarGesto,desfazerGesto,buscaGeral,juntaOcr,salvarFiltro,removerFiltro,noteLive,agRegra,mapsHref,vOc,ocTexto,relatorioTexto,saveOc,removeOc,restoreOc,purgeOc,parseQuick,taskText,listText,mailHref,agLink,agIcs,validDate,vTask,vCat,Store,S,load,saveTask,toggleDone,removeTask,saveCat,removeCat,saveSettings,today,filterTasks,addD,newF,restoreTask,purgeTask,emptyTrash,purgeExpired,nextDate,dow,sections,recLabel,normRec,monthGrid,groupByDue,recompressPhotos,mergeBackup,dueAlerts,overdueDigest,sendNotif,ocrLines,estimateBackupMB,newNote,saveNote,setNoteDeleted,purgeNotes,purgeNote,noteLive,noteTitle,buildBackupAsync,checkStage,compressImage,commitPhotos,commitAtt,readAtt,validInk,inkToImage,validateBackup,buildBackup,applyImport,reloadState,backupStatus,completedSeries,punctuality,distribution,windowOf,fmtDT};
 if(typeof document==='undefined')globalThis.__TAREFAS__=api;else boot();
 })();
 </script>

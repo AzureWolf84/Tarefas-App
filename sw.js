@@ -1,4 +1,4 @@
-const CACHE='tarefas-v4.10.0';
+const CACHE='tarefas-v4.11.0';
 const SHELL=['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png','./vendor/pdf.min.mjs','./vendor/pdf.worker.min.mjs'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('tarefas-v')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
