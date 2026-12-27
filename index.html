@@ -816,13 +816,22 @@ function sendNotif(title,body,tag){try{if(typeof Notification==='undefined'||Not
 const INK_UNIT=1000;
 /* Diagnóstico da S Pen: registra o que o navegador envia ao pressionar o botão lateral. Não altera o desenho. */
 const PENLOG=[];let PENLAST=null;
+const PEN={btn:false,t:0,hoverT:0};
+const penDirect=e=>!!((e.buttons&2)||(e.buttons&32)||e.button===5);
+/* Chrome no Android não informa o botão lateral com a ponta na tela. Pairando (pressão 0), o botão chega como "botão principal". */
+function penTrack(e){if(e.pointerType!=='pen')return;
+  if(e.type==='pointercancel'){PEN.btn=false;return}
+  if(!(e.pressure>0)&&(e.type==='pointermove'||e.type==='pointerdown')){PEN.btn=penDirect(e)||!!(e.buttons&1);PEN.t=Date.now();if(e.type==='pointermove')PEN.hoverT=PEN.t}}
+const penHeld=()=>PEN.btn&&Date.now()-PEN.t<3000;
 function penLogEvt(e){if(e.pointerType!=='pen')return;
-  const barrel=!!((e.buttons&2)||(e.buttons&32)||e.button===5);
+  const barrel=penDirect(e)||penHeld();
   if(barrel!==!!S.penBarrel){S.penBarrel=barrel;if(typeof S.repaintBar==='function')S.repaintBar()}
   if(e.type==='pointermove'&&e.buttons===PENLAST)return;PENLAST=e.buttons;
   PENLOG.push(e.type+' button='+e.button+' buttons='+e.buttons+' pressure='+(+e.pressure||0).toFixed(2)+' tilt='+e.tiltX+','+e.tiltY+' at='+Math.round(e.clientX)+','+Math.round(e.clientY));
-  if(PENLOG.length>12)PENLOG.shift();const el=document.getElementById('penlog');if(el)el.textContent=PENLOG.join('\n')}
-if(typeof document!=='undefined')['pointerdown','pointermove','pointerup','pointercancel'].forEach(t=>document.addEventListener(t,penLogEvt));
+  if(PENLOG.length>20)PENLOG.shift();const el=document.getElementById('penlog');if(el)el.textContent=PENLOG.join('\n')}
+if(typeof document!=='undefined')['pointerdown','pointermove','pointerup','pointercancel'].forEach(t=>{document.addEventListener(t,penTrack,true);document.addEventListener(t,penLogEvt)});
+/* No diagnóstico: mostra se o sistema transformou o botão em seleção de texto ou menu. */
+if(typeof document!=='undefined')['contextmenu','selectionchange'].forEach(t=>document.addEventListener(t,()=>{if(!S.penDebug||PENLOG[PENLOG.length-1]===t)return;PENLOG.push(t);if(PENLOG.length>20)PENLOG.shift();const el=document.getElementById('penlog');if(el)el.textContent=PENLOG.join('\n')}));
 const PMAX=50;
 const isTabletW=()=>{try{if(typeof screen!=='undefined'&&screen.width&&screen.height)return Math.min(screen.width,screen.height)>=600}catch(e){}return typeof innerWidth==='undefined'||innerWidth>=700};
 /* Aviso visível na tela (o texto de say() fica só para leitores de tela). */
@@ -1467,10 +1476,13 @@ function vNotes(){
     const eraseAt=(x,y)=>{const R=R_ERASE[S.eraserSize]||16;return eraseWith(p=>Math.hypot(p[0]-x,p[1]-y)<R,(a,b)=>segDist(x,y,a,b)<R)};
     const eraseRect=r=>eraseWith(p=>rectHas(r,p[0],p[1]),(a,b)=>segTouchesRect(a,b,r));
     let drawing=null,gestErase=false,lassoPts=null,sel=[],moving=null,origInk=null,areaRect=null,eraserPos=null,pressT=null,pressStart=[0,0];
-    const barrelOn=e=>e.pointerType==='pen'&&!!((e.buttons&2)||(e.buttons&32)||e.button===5);
+    const barrelOn=e=>e.pointerType==='pen'&&(penDirect(e)||penHeld());
+    let penWait=false,viaBtn=false;
+    /* Botão apertado pairando gera um "pointerdown" sem contato: não desenha; espera a ponta tocar. */
+    const hoverPress=e=>e.pointerType==='pen'&&!(e.pressure>0)&&!!(e.buttons&1)&&Date.now()-PEN.hoverT<3000;
     const isErasing=e=>S.inkTool==='eraser'||barrelOn(e)||!!S.holdEraser;
     const inPoly=(x,y,poly)=>{let c=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const[xi,yi]=poly[i],[xj,yj]=poly[j];if(((yi>y)!==(yj>y))&&(x<(xj-xi)*(y-yi)/(yj-yi)+xi))c=!c}return c};
-    cv.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'||S.noteRO===cur.id)return;e.preventDefault();cv.setPointerCapture&&cv.setPointerCapture(e.pointerId);const[x,y,pr]=pt(e);
+    const startContact=e=>{const[x,y,pr]=pt(e);
       if(S.inkOpen){S.inkOpen=null;paintBar()}
       if(S.inkTool==='texto'){selTxt=null;renderTexts();return}
       if(S.inkTool==='imagem'){const k=(()=>{for(let i=(cur.images||[]).length-1;i>=0;i--){const im=cur.images[i];if(x>=im.x&&x<=im.x+im.w&&y>=im.y&&y<=im.y+im.h)return i}return -1})();selImg=k;
@@ -1485,8 +1497,13 @@ function vNotes(){
       gestErase=isErasing(e);
       if(gestErase){snap();if(S.eraserMode==='area'){areaRect={x0:x,y0:y,x1:x,y1:y};draw();return}if(eraseAt(x,y))draw();else hist.undo.pop();drawing=null;return}
       if(pageFull()){say('Esta página está cheia. Abra uma nova página.');return}
-      snap();drawing={w:3,c:curColor(),k:S.inkKind,p:[rnd([x,y,pr])]};if(S.inkScale!==1)drawing.s=S.inkScale;cur={...cur,ink:[...cur.ink,drawing]};liveStart(drawing);liveDraw();const sd=drawing;pressStart=[x,y];clearTimeout(pressT);pressT=setTimeout(()=>{if(drawing!==sd)return;liveStop();cur={...cur,ink:cur.ink.filter(q=>q!==sd)};drawing=null;hist.undo.pop();createTextAt(x,y)},600)});
+      snap();drawing={w:3,c:curColor(),k:S.inkKind,p:[rnd([x,y,pr])]};if(S.inkScale!==1)drawing.s=S.inkScale;cur={...cur,ink:[...cur.ink,drawing]};liveStart(drawing);liveDraw();const sd=drawing;pressStart=[x,y];clearTimeout(pressT);pressT=setTimeout(()=>{if(drawing!==sd)return;liveStop();cur={...cur,ink:cur.ink.filter(q=>q!==sd)};drawing=null;hist.undo.pop();createTextAt(x,y)},600)};
+    cv.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'||S.noteRO===cur.id)return;e.preventDefault();cv.setPointerCapture&&cv.setPointerCapture(e.pointerId);
+      viaBtn=false;if(hoverPress(e)){penWait=true;return}penWait=false;startContact(e)});
     cv.addEventListener('pointermove',e=>{if(e.pointerType==='touch')return;const[x,y,pr]=pt(e);eraserPos=[x,y];if(e.pointerType==='pen')S.penBarrel=barrelOn(e);
+      if(penWait&&e.pointerType==='pen'){if(e.pressure>0){penWait=false;viaBtn=true;startContact(e)}else{if(!(e.buttons&1))penWait=false;draw()}return}
+      /* levantou a ponta com o botão ainda apertado: encerra o gesto sem riscar no ar */
+      if(viaBtn&&e.pointerType==='pen'&&!(e.pressure>0)){end();penWait=!!(e.buttons&1);return}
       if(imgDrag){const dx=x-imgDrag.x0,dy=y-imgDrag.y0;if(Math.hypot(dx,dy)>2)imgDrag.moved=true;const o=imgDrag.orig[selImg];
         cur={...cur,images:cur.images.map((im,i)=>i!==selImg?im:imgDrag.mode==='move'?{...o,x:o.x+dx,y:o.y+dy}:{...o,w:Math.max(40,o.w+dx),h:Math.max(40,o.w+dx)*o.h/o.w})};draw();return}
       if(lassoPts){lassoPts.push([x,y]);draw();return}
@@ -1510,7 +1527,7 @@ function vNotes(){
       else if(touches.size===1&&S.inkZoom>1&&cv.parentNode){cv.parentNode.scrollLeft-=e.clientX-prev.x;cv.parentNode.scrollTop-=e.clientY-prev.y}});
     const touchEnd=e=>{if(e.pointerType!=='touch')return;touches.delete(e.pointerId);if(touches.size<2)pinch=null};
     cv.addEventListener('pointerup',touchEnd);cv.addEventListener('pointercancel',touchEnd);
-    const end=()=>{clearTimeout(pressT);pressT=null;
+    const end=()=>{clearTimeout(pressT);pressT=null;penWait=false;viaBtn=false;
       if(imgDrag){if(!imgDrag.moved)hist.undo.pop();imgDrag=null;save();paintBar();return}
       if(lassoPts){const poly=lassoPts;lassoPts=null;sel=cur.ink.map((st,i)=>st.p.some(p=>inPoly(p[0],p[1],poly))?i:-1).filter(i=>i>=0);paintBar();draw();return}
       if(moving){if(moving.moved)save();else hist.undo.pop();moving=null;origInk=null;draw();paintBar();return}
@@ -1996,7 +2013,7 @@ function vNotes(){
    h('div',{class:'row'},h('button',{class:'btn pri',type:'button',onclick:exportNow},'Exportar backup (JSON)'),h('button',{class:'btn',type:'button',onclick:()=>$('imf').click()},'Importar backup…')),
    h('label',{for:'s-bk'},'Avisar quando o último backup tiver mais de (dias)'),dn,
    h('p',{class:'mut'},'A importação substitui todos os dados atuais. O arquivo de backup fica em texto claro: guarde-o em local seguro.'),
-   h('p',{class:'mut'},'Se você mover ou renomear este arquivo, alguns navegadores passam a tratá-lo como um novo local de armazenamento e os dados deixam de aparecer: exporte um backup antes.'),h('p',{class:'mut'},'Armazenamento em uso: '+S.storage+'.'),h('p',{class:'mut'},'Os dados ficam somente neste navegador. O aplicativo não faz requisições de rede.'),h('p',{class:'mut'},'Tarefas v4.3 · mesclagem de backup (E23)'))}
+   h('p',{class:'mut'},'Se você mover ou renomear este arquivo, alguns navegadores passam a tratá-lo como um novo local de armazenamento e os dados deixam de aparecer: exporte um backup antes.'),h('p',{class:'mut'},'Armazenamento em uso: '+S.storage+'.'),h('p',{class:'mut'},'Os dados ficam somente neste navegador. O aplicativo não faz requisições de rede.'),h('p',{class:'mut'},'Tarefas v4.4.1 · mesclagem de backup (E23)'))}
 
  /* O Android amplia todo texto conforme a fonte do sistema, sem ampliar as molduras. SYSK é essa ampliação, medida
     com a fonte embutida (largura conhecida); os tamanhos do app são divididos por ela. Quem amplia o texto é Ajustes > Tamanho do texto. */
