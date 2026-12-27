@@ -639,6 +639,8 @@ dialog.audios{width:min(520px,94vw)}.audio{border:1px solid var(--bi);border-rad
 .agit{display:grid;gap:2px;border-left:4px solid #b58cff;padding:6px 10px;margin:0 0 6px}
 .sag{border-left:4px solid #b58cff;padding:4px 8px;font-size:.9rem;overflow-wrap:anywhere}
 .day .ct.ev{color:#cdb4ff}.day .agp{display:block;width:8px;height:8px;border-radius:50%;background:#b58cff;margin:2px auto 0}
+.btn.ouvindo{background:#7a0c1e;color:#fff;border-color:#ff6b7d}
+.qline>[data-ditar]{flex:none}
 </style>
 </head>
 <body>
@@ -1575,7 +1577,7 @@ function vNotes(){
     const acts=[];
     const foot=[];if(!lt&&!n.taskId)acts.push(h('button',{class:'btn vbtn',type:'button',onclick:()=>{clearTimeout(timer);guard(async()=>{const r=await saveNote({...cur,title:t.value,text:x.value});if(!r.ok){say(Object.values(r.errors)[0]);return}cur=adopt(r.note);openConvert(r.note)})}},ic('virar'),h('span',{},'Virar tarefa')));
     if(!lt&&!n.taskId&&(x.value||'').includes('\n'))foot.push(h('button',{class:'btn',type:'button',onclick:()=>{clearTimeout(timer);guard(async()=>{const r=await saveNote({...cur,title:t.value,text:x.value});if(!r.ok){say(Object.values(r.errors)[0]);return}cur=adopt(r.note);openLinesConvert(r.note)})}},'Uma tarefa por linha'));
-    ed.append(h('div',{class:'shead'},ic('raio','bolt'),st),h('div',{class:'tiles'},modeBtn,h('button',{class:'btn',type:'button',onclick:()=>temPdf(cur)?guard(()=>printCaneta(noteTitle(cur),cur.pages)):printNote(cur,x.value)},ic('pdf'),h('span',{},'Exportar PDF')),h('button',{class:'btn',type:'button',onclick:()=>guard(()=>exportNoteFile(cur))},ic('bloco'),h('span',{},'Exportar nota')),h('button',{class:'btn','data-audio':'1',type:'button',onclick:()=>guard(()=>abrirAudios(n.id))},ic('raio'),h('span',{},'Áudio')),h('button',{class:'btn',type:'button',onclick:()=>guard(()=>shareNote({...cur,title:t.value},x.value))},ic('virar'),h('span',{},'Compartilhar'))));
+    ed.append(h('div',{class:'shead'},ic('raio','bolt'),st),h('div',{class:'tiles'},modeBtn,h('button',{class:'btn',type:'button',onclick:()=>temPdf(cur)?guard(()=>printCaneta(noteTitle(cur),cur.pages)):printNote(cur,x.value)},ic('pdf'),h('span',{},'Exportar PDF')),h('button',{class:'btn',type:'button',onclick:()=>guard(()=>exportNoteFile(cur))},ic('bloco'),h('span',{},'Exportar nota')),h('button',{class:'btn','data-audio':'1',type:'button',onclick:()=>guard(()=>abrirAudios(n.id))},ic('raio'),h('span',{},'Áudio')),botaoDitar(x,{continuo:true},ic('lapis')),h('button',{class:'btn',type:'button',onclick:()=>guard(()=>shareNote({...cur,title:t.value},x.value))},ic('virar'),h('span',{},'Compartilhar'))));
     if(link)ed.append(link);else if(acts.length)ed.append(h('div',{class:'nlink'},...acts));
     ed.append(fld('etiqueta',t,'tit'),fld('lapis',x,'txt'),h('div',{class:'nfoot'},...foot,delBtn));
     if(temPdf(cur)){const box=h('div',{class:'pdfprev'});ed.append(box);(async()=>{for(const p of pagesOf(cur))box.append(h('img',{src:await renderPageImage(p),alt:'Página do PDF'}))})()}
@@ -2160,6 +2162,7 @@ function vNotes(){
  function pararAudio(){if(grav&&grav.rec.state!=='inactive')grav.rec.stop()}
  async function gravarAudio(dono,depois){
   if(grav){say('Já existe uma gravação em andamento.');return}
+  pararDitado();
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||typeof MediaRecorder==='undefined'){alert('Este navegador não grava áudio aqui. Use o app instalado ou o site.');return}
   let fluxo;try{fluxo=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){alert('Sem acesso ao microfone. Libere a permissão nas configurações do site.');return}
   const tipo=['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg'].find(t=>!MediaRecorder.isTypeSupported||MediaRecorder.isTypeSupported(t));
@@ -2345,7 +2348,7 @@ function vNotes(){
    try{await commitAtt(r.task.id,att);await commitPhotos(r.task.id,stg)}catch(e){render();say('Tarefa salva, sem as fotos: '+e.message);alert('Tarefa salva, mas as fotos não foram gravadas: '+e.message);return}
    dlg.close();render();say(r.next?'Concluída. Próxima ocorrência: '+fmt(r.next.dueDate)+'.':'Tarefa salva.')})}},
    h('h2',{id:'dttl'},t?'Editar tarefa':'Nova tarefa'),
-   ...fld('title','Título',f.title),...fld('notes','Descrição / notas',f.notes),...fld('local','Local (opcional)',f.local),localAcoes(f.local),...fld('priority','Prioridade',f.priority),...fld('status','Status',f.status),...fld('dueDate','Prazo',f.dueDate),...fld('dueTime','Horário (opcional)',f.dueTime),...fld('recurrence','Repetir',h('div',{},f.recurrence,rx)),...fld('categoryId','Categoria',h('div',{},f.categoryId,catMaker(f.categoryId))),...fld('tags','Tags',f.tags),
+   ...fld('title','Título',f.title),...fld('notes','Descrição / notas',f.notes),Rec?h('div',{class:'row'},botaoDitar(f.notes,{continuo:true,rotulo:'Ditar descrição'})):null,...fld('local','Local (opcional)',f.local),localAcoes(f.local),...fld('priority','Prioridade',f.priority),...fld('status','Status',f.status),...fld('dueDate','Prazo',f.dueDate),...fld('dueTime','Horário (opcional)',f.dueTime),...fld('recurrence','Repetir',h('div',{},f.recurrence,rx)),...fld('categoryId','Categoria',h('div',{},f.categoryId,catMaker(f.categoryId))),...fld('tags','Tags',f.tags),
    ...fld('subtasks','Checklist',h('div',{},sbox,h('div',{class:'row'},h('div',{class:'grow'},addI),h('button',{class:'btn',type:'button',onclick:addS},'Adicionar item')))),
    photoSec,
    d.noteId?attBlock(att,okP):null,
@@ -2408,7 +2411,7 @@ function vNotes(){
    h('div',{class:'row'},h('button',{class:'btn pri',type:'button',onclick:exportNow},'Exportar backup (JSON)'),h('button',{class:'btn',type:'button',onclick:()=>$('imf').click()},'Importar backup…')),
    h('label',{for:'s-bk'},'Avisar quando o último backup tiver mais de (dias)'),dn,
    h('p',{class:'mut'},'A importação substitui todos os dados atuais. O arquivo de backup fica em texto claro: guarde-o em local seguro.'),
-   h('p',{class:'mut'},'Se você mover ou renomear este arquivo, alguns navegadores passam a tratá-lo como um novo local de armazenamento e os dados deixam de aparecer: exporte um backup antes.'),h('p',{class:'mut'},'Armazenamento em uso: '+S.storage+'.'),h('p',{class:'mut'},'Os dados ficam somente neste navegador. O aplicativo não faz requisições de rede.'),h('p',{class:'mut'},'Tarefas v4.9.0 · áudio anexado e agenda .ics'))}
+   h('p',{class:'mut'},'Se você mover ou renomear este arquivo, alguns navegadores passam a tratá-lo como um novo local de armazenamento e os dados deixam de aparecer: exporte um backup antes.'),h('p',{class:'mut'},'Armazenamento em uso: '+S.storage+'.'),h('p',{class:'mut'},'Os dados ficam somente neste navegador. O aplicativo não faz requisições de rede.'),h('p',{class:'mut'},'Tarefas v4.10.0 · ditado por voz'))}
 
  /* O Android amplia todo texto conforme a fonte do sistema, sem ampliar as molduras. SYSK é essa ampliação, medida
     com a fonte embutida (largura conhecida); os tamanhos do app são divididos por ela. Quem amplia o texto é Ajustes > Tamanho do texto. */
@@ -2589,6 +2592,29 @@ function vNotes(){
   const titulo=noteTitle(note),arqs=[];
   if(pages)try{let i=0;for(const p of pages.slice(0,10)){i++;if(!(p.ink||[]).length&&!(p.images||[]).length&&!(p.texts||[]).length)continue;const url=await renderPageImage(p),bin=unb64(url.split(',')[1]);arqs.push(new File([bin],'pagina-'+i+'.jpg',{type:'image/jpeg'}))}}catch(e){}
   openShare(titulo,text||'(sem texto)',arqs)}
+ /* Ditado por voz (item 3): reconhecimento do navegador; o áudio é processado pelo Google */
+ const Rec=typeof window!=='undefined'?window.SpeechRecognition||window.webkitSpeechRecognition:undefined;
+ let ditado=null;
+ const pararDitado=()=>{if(!ditado)return;const d=ditado;ditado=null;d.fim();try{d.r.stop()}catch(e){}};
+ function ditar(botao,campo,{continuo=false,transforma=x=>x,rotulo='Ditar'}={}){
+  if(ditado){const mesmo=ditado.botao===botao;pararDitado();if(mesmo)return}
+  if(grav){say('Pare a gravação de áudio antes de ditar.');toast('Pare a gravação de áudio antes de ditar.');return}
+  let aceito=false;try{aceito=localStorage.getItem('tarefas.ditado')==='1'}catch(e){}
+  if(!aceito){if(!confirm('O ditado usa o reconhecimento de voz do navegador: o áudio é enviado ao Google para virar texto e precisa de internet. Continuar?'))return;try{localStorage.setItem('tarefas.ditado','1')}catch(e){}}
+  const eu={botao,fim:()=>{botao.setAttribute('aria-pressed','false');botao.classList.remove('ouvindo');botao.lastChild.textContent=rotulo}};
+  let vazias=0;const vivo=()=>campo.isConnected&&!(campo.closest&&campo.closest('dialog:not([open])'));
+  const abrir=()=>{const r=new Rec();eu.r=r;r.lang='pt-BR';r.continuous=false;r.interimResults=false;r.maxAlternatives=1;
+   r.onresult=e=>{if(!vivo()){pararDitado();return}
+    let t='';for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)t+=e.results[i][0].transcript;
+    t=transforma(t.trim());if(!t)return;vazias=0;
+    const antes=campo.value,junta=antes&&!/\s$/.test(antes)?' ':'',max=campo.maxLength>0?campo.maxLength:1e6;
+    campo.value=(antes+junta+t).slice(0,max);campo.dispatchEvent(new Event('input',{bubbles:true}))};
+   r.onerror=e=>{const m={'not-allowed':'Sem acesso ao microfone. Libere a permissão nas configurações do site.','service-not-allowed':'O navegador bloqueou o reconhecimento de voz.','network':'O ditado precisa de internet.','audio-capture':'Nenhum microfone encontrado.'}[e.error];
+    if(m&&ditado===eu){pararDitado();alert(m)}};
+   r.onend=()=>{if(ditado!==eu||eu.r!==r)return;if(continuo&&vivo()&&++vazias<4)abrir();else{ditado=null;eu.fim()}};
+   try{r.start()}catch(e){ditado=null;eu.fim();alert('Não foi possível iniciar o ditado.')}};
+  ditado=eu;botao.setAttribute('aria-pressed','true');botao.classList.add('ouvindo');botao.lastChild.textContent='Parar';abrir()}
+ const botaoDitar=(campo,opcoes={},...ic_)=>{if(!Rec)return null;const b=h('button',{class:'btn','data-ditar':'1',type:'button','aria-pressed':'false',onclick:()=>ditar(b,campo,opcoes)},...ic_,h('span',{},opcoes.rotulo||'Ditar'));return b};
  /* Entrada rápida (item 4) */
  function quickBox(){
   const inp=h('input',{type:'text',class:'qin',maxlength:'300',autocomplete:'off','aria-label':'Nova tarefa em uma linha',placeholder:'Ex.: ronda amanhã 8h #trabalho !alta'}),prev=h('p',{class:'mut qprev',role:'status'});
@@ -2599,7 +2625,7 @@ function vNotes(){
   const criar=e=>{e.preventDefault();const q=ler();if(!q.title){say('Escreva o título da tarefa.');inp.focus();return}
    guard(async()=>{const r=await saveTask({title:q.title,notes:'',priority:q.priority,status:'todo',dueDate:q.dueDate,dueTime:q.dueTime,categoryId:q.categoryId,tags:q.tags,subtasks:[],recurrence:null});
     if(!r.ok){say(Object.values(r.errors)[0]);alert(Object.values(r.errors)[0]);return}render();say('Tarefa criada: '+q.title+'.');toast('Tarefa criada'+(q.dueDate?' para '+fmt(q.dueDate):'')+'.');const n=$('main').querySelector&&$('main').querySelector('.qin');if(n)n.focus()})};
-  return h('form',{class:'qadd',onsubmit:criar},h('div',{class:'qline'},inp,h('button',{class:'btn pri',type:'submit'},'Adicionar')),prev)}
+  return h('form',{class:'qadd',onsubmit:criar},h('div',{class:'qline'},inp,botaoDitar(inp,{transforma:x=>falaParaLinha(x,S.cats)}),h('button',{class:'btn pri',type:'submit'},'Adicionar')),prev)}
  /* Receber de outros apps (item 21): o service worker guarda o conteúdo no aparelho até o usuário decidir. */
  const REC='tarefas-recebidos';
  async function receberPendentes(){
@@ -2718,6 +2744,24 @@ function vNotes(){
  const nv=document.getElementById('nav');if(nv)nv.addEventListener('click',e=>{if(e.target&&e.target.closest&&e.target.closest('button'))togNav(false)});
  const mn=document.getElementById('main');if(mn)mn.addEventListener('pointerdown',()=>togNav(false));try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}}).catch(e=>{$('main').textContent='Falha ao iniciar: '+(e&&e.message||e)})}
 
+/* Ditado (v4.10.0): converte a fala em português para a sintaxe da entrada rápida */
+const MESES_FALA=['janeiro','fevereiro','marco','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+function falaParaLinha(fala,cats=[]){
+ let s=String(fala||'').replace(/\s+/g,' ').trim().replace(/[.!?]+$/,'');if(!s)return'';
+ const troca=(re,fn)=>{s=s.replace(re,(...a)=>a[1]+fn(...a.slice(2,-2)))};
+ troca(/(^| )(?:ao |às |as )?meio[- ]dia(?= |$)/gi,()=>'às 12h');
+ troca(/(^| )(?:às|as) (\d{1,2})(?:h| horas?|:00)? (?:e meia)(?= |$)/gi,h=>'às '+h+'h30');
+ troca(/(^| )(?:às|as) (\d{1,2}) (?:horas? )?e (\d{1,2})(?: minutos?)?(?= |$)/gi,(h,m)=>'às '+h+'h'+pad(+m));
+ troca(/(^| )(?:às|as) (\d{1,2})(?:h|:00)?(?: horas?)? da (tarde|noite)(?= |$)/gi,h=>'às '+(+h<12?+h+12:+h)+'h');
+ troca(/(^| )(?:às|as) (\d{1,2}) (?:horas?|da manhã)(?= |$)/gi,h=>'às '+h+'h');
+ troca(/(^| )(?:às|as) (\d{1,2})(?= |$)/gi,h=>'às '+h+'h');
+ troca(/(^| )daqui a (\d{1,3}) (dias?)(?= |$)/gi,(n,d)=>'em '+n+' '+d);
+ troca(/(^| )dia (\d{1,2}) de (janeiro|fevereiro|março|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)(?= |$)/gi,(d,m)=>'dia '+d+'/'+(MESES_FALA.indexOf(fold(m))+1));
+ troca(/(^| )(?:hashtag|hash tag) (\S+)/gi,t=>'#'+t);
+ troca(/(^| )prioridade (baixa|média|media|alta|urgente)(?= |$)/gi,p=>'!'+fold(p));
+ for(const c of [...cats].sort((a,b)=>b.name.length-a.name.length)){const n=c.name.trim().split(/\s+/),w=s.split(' ');
+  for(let i=0;i+n.length<w.length;i++)if(fold(w[i])==='categoria'&&fold(w.slice(i+1,i+1+n.length).join(' '))===fold(n.join(' '))){w.splice(i,n.length+1,'@'+fold(n.join('')));s=w.join(' ');break}}
+ return s.charAt(0).toUpperCase()+s.slice(1)}
 /* Tarefa em uma linha (v4.5.0): data, hora, #tag, !prioridade e @categoria. Texto entre aspas não é interpretado. */
 function parseQuick(text,td=today(),cats=[]){
  const out={title:'',dueDate:null,dueTime:null,tags:[],priority:2,categoryId:null};
@@ -2862,7 +2906,7 @@ function miniPagina(page){const c=document.createElement('canvas');c.width=300;c
   for(const tx of page.texts||[]){x.fillStyle='#111111';x.font=(tx.s||18)+'px sans-serif';String(tx.t||'').split('\n').forEach((ln,i)=>x.fillText(ln,tx.x,tx.y+(tx.s||18)*(i+1)))}};
  paint();return c}
 const temPdf=n=>pagesOf(n).some(p=>p.images.some(i=>i.bg));
-const api={icsLer,agendaDias,salvarAgenda,removerAgenda,guardarAudio,audiosDe,pdfPagina,tarefasAoLado,caudaPrevista,semanaDe,adiarData,gesto,aplicarGesto,desfazerGesto,buscaGeral,juntaOcr,salvarFiltro,removerFiltro,noteLive,agRegra,mapsHref,vOc,ocTexto,relatorioTexto,saveOc,removeOc,restoreOc,purgeOc,parseQuick,taskText,listText,mailHref,agLink,agIcs,validDate,vTask,vCat,Store,S,load,saveTask,toggleDone,removeTask,saveCat,removeCat,saveSettings,today,filterTasks,addD,newF,restoreTask,purgeTask,emptyTrash,purgeExpired,nextDate,dow,sections,recLabel,normRec,monthGrid,groupByDue,recompressPhotos,mergeBackup,dueAlerts,overdueDigest,sendNotif,ocrLines,estimateBackupMB,newNote,saveNote,setNoteDeleted,purgeNotes,purgeNote,noteLive,noteTitle,buildBackupAsync,checkStage,compressImage,commitPhotos,commitAtt,readAtt,validInk,inkToImage,validateBackup,buildBackup,applyImport,reloadState,backupStatus,completedSeries,punctuality,distribution,windowOf,fmtDT};
+const api={falaParaLinha,icsLer,agendaDias,salvarAgenda,removerAgenda,guardarAudio,audiosDe,pdfPagina,tarefasAoLado,caudaPrevista,semanaDe,adiarData,gesto,aplicarGesto,desfazerGesto,buscaGeral,juntaOcr,salvarFiltro,removerFiltro,noteLive,agRegra,mapsHref,vOc,ocTexto,relatorioTexto,saveOc,removeOc,restoreOc,purgeOc,parseQuick,taskText,listText,mailHref,agLink,agIcs,validDate,vTask,vCat,Store,S,load,saveTask,toggleDone,removeTask,saveCat,removeCat,saveSettings,today,filterTasks,addD,newF,restoreTask,purgeTask,emptyTrash,purgeExpired,nextDate,dow,sections,recLabel,normRec,monthGrid,groupByDue,recompressPhotos,mergeBackup,dueAlerts,overdueDigest,sendNotif,ocrLines,estimateBackupMB,newNote,saveNote,setNoteDeleted,purgeNotes,purgeNote,noteLive,noteTitle,buildBackupAsync,checkStage,compressImage,commitPhotos,commitAtt,readAtt,validInk,inkToImage,validateBackup,buildBackup,applyImport,reloadState,backupStatus,completedSeries,punctuality,distribution,windowOf,fmtDT};
 if(typeof document==='undefined')globalThis.__TAREFAS__=api;else boot();
 })();
 </script>
