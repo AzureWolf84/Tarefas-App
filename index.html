@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src 'self' blob: data:; font-src data:; manifest-src 'self'; worker-src 'self' blob:; connect-src https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src blob:; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src 'self' blob: data:; font-src data:; manifest-src 'self'; worker-src 'self' blob:; connect-src https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Tarefas</title>
 <meta name="claude:search" content="Aplicativo de tarefas e notas em português, com Kanban, lista de tarefas, calendário, indicadores, categorias e notas em texto ou com caneta. Visual azul escuro neon com botão verde. Funciona sem internet e guarda os dados só no navegador. Também chamado de to-do, bloco de notas, agenda.">
@@ -632,6 +632,13 @@ dialog h2{margin:0 0 calc(14*var(--u));font-size:calc((38*var(--u) + 1rem*var(--
 .pgnum{font-size:14px}
 .pgacts{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;width:100%}
 .pgacts .btn{min-width:0;min-height:40px;padding:0;font-size:16px}
+.gravando{position:fixed;right:12px;top:12px;z-index:200;display:flex;align-items:center;gap:8px;min-height:44px;background:#7a0c1e;color:#fff;border-color:#ff6b7d}
+.gravando .ponto{width:12px;height:12px;border-radius:50%;background:#ff4d63}
+dialog.audios{width:min(520px,94vw)}.audio{border:1px solid var(--bi);border-radius:8px;padding:8px;margin:0 0 8px;display:grid;gap:6px}.audio audio{width:100%}
+.agbar{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 0}.agbar .btn{min-height:44px}
+.agit{display:grid;gap:2px;border-left:4px solid #b58cff;padding:6px 10px;margin:0 0 6px}
+.sag{border-left:4px solid #b58cff;padding:4px 8px;font-size:.9rem;overflow-wrap:anywhere}
+.day .ct.ev{color:#cdb4ff}.day .agp{display:block;width:8px;height:8px;border-radius:50%;background:#b58cff;margin:2px auto 0}
 </style>
 </head>
 <body>
@@ -754,6 +761,90 @@ async function buildBackupAsync(){
  for(const r of rows)o.photos.push({id:r.id,taskId:r.taskId,slot:r.slot,desc:r.desc||'',mime:r.mime,w:r.w,h:r.h,createdAt:r.createdAt,data:b64(await r.blob.arrayBuffer())});
  const fl=await Store.filesAll();o.files=[];for(const r of fl)o.files.push({id:r.id,taskId:r.taskId,kind:r.kind,name:r.name,mime:r.mime,createdAt:r.createdAt,data:b64(await r.blob.arrayBuffer())});
  return o}
+/* ===== Agenda importada (.ics): somente leitura e só neste aparelho ===== */
+const ICS_MAX=5*1048576,WDS=['SU','MO','TU','WE','TH','FR','SA'];
+const icsData=v=>{const m=/^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(?:\d\d)?(Z)?)?$/.exec(String(v).trim());if(!m)return null;
+ if(m[6]){const x=new Date(Date.UTC(+m[1],m[2]-1,+m[3],+m[4],+m[5]));return{d:x.getFullYear()+'-'+pad(x.getMonth()+1)+'-'+pad(x.getDate()),h:pad(x.getHours())+':'+pad(x.getMinutes())}}
+ return{d:m[1]+'-'+m[2]+'-'+m[3],h:m[4]?m[4]+':'+m[5]:''}};
+const icsTexto=v=>String(v).replace(/\\([nN,;\\])/g,(m,c)=>c==='n'||c==='N'?' ':c).trim();
+function icsRegra(txt){const r={};for(const par of String(txt).split(';')){const[k,v]=par.split('=');if(k&&v)r[k.toUpperCase()]=v.toUpperCase()}
+ const f=r.FREQ,ok=['FREQ','INTERVAL','COUNT','UNTIL','WKST','BYDAY','BYMONTHDAY','BYMONTH'];
+ if(!['DAILY','WEEKLY','MONTHLY','YEARLY'].includes(f)||Object.keys(r).some(k=>!ok.includes(k)))return null;
+ const dias=r.BYDAY?r.BYDAY.split(',').map(x=>{const m=/^([+-]?\d)?(SU|MO|TU|WE|TH|FR|SA)$/.exec(x);return m?[+(m[1]||0),WDS.indexOf(m[2])]:null}):null;
+ if(dias&&(dias.includes(null)||(f!=='MONTHLY'&&dias.some(x=>x[0]))||f==='YEARLY'))return null;
+ if(r.BYMONTH&&f!=='YEARLY')return null;
+ const md=r.BYMONTHDAY?r.BYMONTHDAY.split(',').map(Number):null;
+ if(md&&(f==='DAILY'||f==='WEEKLY'||md.some(n=>!n||Math.abs(n)>31)))return null;
+ const ate=r.UNTIL?icsData(r.UNTIL):null;
+ return{f,i:Math.max(1,parseInt(r.INTERVAL,10)||1),n:parseInt(r.COUNT,10)||0,ate:ate?ate.d:'',dias,md,mes:r.BYMONTH?Number(r.BYMONTH):0}}
+function icsLer(txt,arq){
+ const L=String(txt).replace(/\r\n?/g,'\n').replace(/\n[ \t]/g,'').split('\n');
+ if(!L.some(l=>l.trim().toUpperCase()==='BEGIN:VCALENDAR'))throw new Error('O arquivo não é uma agenda (.ics).');
+ const pilha=[],brutos=[];let nome='',ev=null;
+ for(const l of L){const m=/^([A-Za-z0-9-]+)((?:;[^=;:]+=(?:"[^"]*"|[^;:]*))*):(.*)$/.exec(l);if(!m)continue;const k=m[1].toUpperCase(),v=m[3];
+  if(k==='BEGIN'){pilha.push(v.toUpperCase());if(v.toUpperCase()==='VEVENT')ev={ex:[]};continue}
+  if(k==='END'){if(v.toUpperCase()==='VEVENT'&&ev){brutos.push(ev);ev=null}pilha.pop();continue}
+  if(k==='X-WR-CALNAME')nome=icsTexto(v);
+  if(!ev||pilha[pilha.length-1]!=='VEVENT')continue;
+  if(k==='UID')ev.uid=v.slice(0,200);else if(k==='SUMMARY')ev.t=icsTexto(v).slice(0,200);else if(k==='LOCATION')ev.loc=icsTexto(v).slice(0,200);
+  else if(k==='DTSTART')ev.ini=icsData(v);else if(k==='DTEND')ev.fim=icsData(v);else if(k==='RRULE')ev.rrule=v;
+  else if(k==='EXDATE')ev.ex.push(...v.split(',').map(icsData).filter(Boolean).map(x=>x.d));
+  else if(k==='RECURRENCE-ID'){const x=icsData(v);if(x)ev.rid=x.d}else if(k==='STATUS')ev.st=v.toUpperCase()}
+ let parciais=0;const eventos=[];
+ for(const b of brutos){const cancel=b.st==='CANCELLED';if(!b.ini||(cancel&&!b.rid))continue;
+  let fd=b.fim?b.fim.d:b.ini.d;if(b.fim&&!b.ini.h&&fd>b.ini.d)fd=addD(fd,-1);if(fd<b.ini.d)fd=b.ini.d;
+  const e={uid:b.uid||'',t:b.t||'(sem título)',loc:b.loc||'',d:b.ini.d,h:b.ini.h,fd,fh:b.fim?b.fim.h:'',rr:null,ex:b.ex.slice(0,500),rid:b.rid||'',cancel};
+  if(b.rrule&&!b.rid){e.rr=icsRegra(b.rrule);if(!e.rr)parciais++}
+  eventos.push(e);if(eventos.length>=5000)break}
+ return{nome:(nome||String(arq||'Agenda').replace(/\.ics$/i,'')).slice(0,80),eventos,parciais}}
+function icsDatas(e,ate){
+ const r=e.rr;if(!r)return[e.d];
+ const out=[];let n=0;const[y0,m0,d0]=e.d.split('-').map(Number),lim=r.ate&&r.ate<ate?r.ate:ate;
+ const ymd=(y,m,d)=>y+'-'+pad(m)+'-'+pad(d),dim=(y,m)=>new Date(Date.UTC(y,m,0)).getUTCDate();
+ for(let k=0;k<40000;k++){let ini,dias=[];
+  if(r.f==='DAILY'){ini=addD(e.d,k*r.i);if(!r.dias||r.dias.some(x=>x[1]===dow(ini)))dias=[ini]}
+  else if(r.f==='WEEKLY'){ini=addD(e.d,-((dow(e.d)+6)%7)+k*7*r.i);dias=(r.dias||[[0,dow(e.d)]]).map(x=>addD(ini,(x[1]+6)%7))}
+  else if(r.f==='MONTHLY'){const t=y0*12+m0-1+k*r.i,y=Math.floor(t/12),m=t%12+1,q=dim(y,m);ini=ymd(y,m,1);
+   if(r.dias)for(const[o,w]of r.dias){const L=[];for(let d=1;d<=q;d++)if(dow(ymd(y,m,d))===w)L.push(d);for(const d of o?[o>0?L[o-1]:L[L.length+o]]:L)if(d)dias.push(ymd(y,m,d))}
+   else for(const x of r.md||[d0]){const d=x>0?x:q+x+1;if(d>=1&&d<=q)dias.push(ymd(y,m,d))}}
+  else{const y=y0+k*r.i,m=r.mes||m0,x=r.md?r.md[0]:d0,q=dim(y,m),d=x>0?x:q+x+1;ini=ymd(y,m,1);if(d>=1&&d<=q)dias=[ymd(y,m,d)]}
+  if(ini>lim)break;
+  for(const ds of dias.sort()){if(ds<e.d||ds>lim)continue;if(r.n&&n>=r.n)return out;n++;out.push(ds)}
+  if(r.n&&n>=r.n)break}
+ return out}
+function agendaDias(cals,de,ate){
+ const out={};
+ for(const c of cals||[]){const trocadas=new Set(c.eventos.filter(e=>e.rid).map(e=>e.uid+'|'+e.rid));
+  for(const e of c.eventos){if(e.cancel)continue;
+   const dur=Math.min(60,Math.round((Date.parse(e.fd)-Date.parse(e.d))/864e5)||0);
+   for(const ini of icsDatas(e,ate)){if(e.rr&&(e.ex.includes(ini)||trocadas.has(e.uid+'|'+ini)))continue;
+    for(let i=0;i<=dur;i++){const ds=addD(ini,i);if(ds<de||ds>ate)continue;
+     (out[ds]||(out[ds]=[])).push({t:e.t,h:i?'':e.h,fim:!dur&&e.fh!==e.h?e.fh:'',loc:e.loc,cal:c.nome})}}}}
+ for(const k in out)out[k].sort((a,b)=>a.h.localeCompare(b.h)||a.t.localeCompare(b.t));
+ return out}
+const limpaAgenda=a=>{const isD=x=>typeof x==='string'&&/^\d{4}-\d\d-\d\d$/.test(x),tx=(x,n)=>typeof x==='string'?x.slice(0,n):'';
+ if(!Array.isArray(a)||a.length>20)return null;const out=[];
+ for(const c of a){if(!c||typeof c.nome!=='string'||!Array.isArray(c.eventos)||c.eventos.length>5000)return null;const ev=[];
+  for(const e of c.eventos){if(!e||!isD(e.d)||!isD(e.fd))return null;
+   const r=e.rr;if(r&&!(['DAILY','WEEKLY','MONTHLY','YEARLY'].includes(r.f)&&Number.isInteger(r.i)&&r.i>=1))return null;
+   ev.push({uid:tx(e.uid,200),t:tx(e.t,200),loc:tx(e.loc,200),d:e.d,h:tx(e.h,5),fd:e.fd,fh:tx(e.fh,5),rr:r?{f:r.f,i:r.i,n:Number(r.n)||0,ate:tx(r.ate,10),dias:Array.isArray(r.dias)?r.dias:null,md:Array.isArray(r.md)?r.md:null,mes:Number(r.mes)||0}:null,ex:Array.isArray(e.ex)?e.ex.filter(isD).slice(0,500):[],rid:isD(e.rid)?e.rid:'',cancel:!!e.cancel})}
+  out.push({nome:tx(c.nome,80),eventos:ev,parciais:Number(c.parciais)||0})}
+ return out};
+async function guardaAgenda(a){await Store.put('meta',{key:'agenda',value:a});S.agenda=a}
+async function salvarAgenda(c){const a=[...(S.agenda||[]).filter(x=>x.nome!==c.nome),c];if(a.length>20)throw new Error('Limite de 20 agendas. Remova uma antes.');await guardaAgenda(a)}
+const removerAgenda=nome=>guardaAgenda((S.agenda||[]).filter(x=>x.nome!==nome));
+/* ===== Áudios anexados a tarefas e notas (ficam só neste aparelho e no backup) ===== */
+const AUDIO_MAX=5*1048576,AUDIO_QTD=10,AUDIO_TIPOS=['audio/webm','audio/mp4','audio/ogg'];
+const audioOk=(mime,u)=>mime==='audio/webm'?u[0]===0x1a&&u[1]===0x45&&u[2]===0xdf&&u[3]===0xa3:mime==='audio/ogg'?u[0]===0x4f&&u[1]===0x67&&u[2]===0x67&&u[3]===0x53:u[4]===0x66&&u[5]===0x74&&u[6]===0x79&&u[7]===0x70;
+const audiosDe=async dono=>(await Store.fileOf(dono)).filter(f=>f.kind==='audio').sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
+async function guardarAudio(dono,blob){
+ const mime=String(blob.type).split(';')[0];
+ if(!AUDIO_TIPOS.includes(mime))throw new Error('Formato de áudio não suportado.');
+ if(!blob.size)throw new Error('A gravação saiu vazia.');
+ if(blob.size>AUDIO_MAX)throw new Error('Áudio acima de 5 MB.');
+ if((await audiosDe(dono)).length>=AUDIO_QTD)throw new Error('Limite de '+AUDIO_QTD+' áudios por item.');
+ const d=new Date(),r={id:uid(),taskId:dono,kind:'audio',name:'Áudio '+pad(d.getDate())+'/'+pad(d.getMonth()+1)+' '+pad(d.getHours())+':'+pad(d.getMinutes()),mime,size:blob.size,createdAt:d.toISOString(),blob:new Blob([blob],{type:mime})};
+ await Store.filePut(r);return r}
 /* Bloco de notas (RF27–RF31, RN19–RN20, CA25–CA28, CA35) */
 const NOTE_MAX=20000,NT_MAX=120;
 const newNote=()=>{const now=new Date().toISOString();return{id:uid(),title:'',text:'',ink:[],template:'pautado',createdAt:now,updatedAt:now,deletedAt:null,taskId:null}};
@@ -765,7 +856,7 @@ async function saveNote(n){const e={};
  await Store.put('notes',r);S.notes=S.notes.some(x=>x.id===r.id)?S.notes.map(x=>x.id===r.id?r:x):[...S.notes,r];
  return{ok:true,note:r}}
 async function setNoteDeleted(n,on){const now=new Date().toISOString(),r={...n,deletedAt:on?now:null,updatedAt:now};await Store.put('notes',r);S.notes=S.notes.map(x=>x.id===r.id?r:x);return r}
-async function purgeNote(n){await Store.del('notes',n.id);S.notes=S.notes.filter(x=>x.id!==n.id)}
+async function purgeNote(n){await Store.fileDelTask(n.id);await Store.del('notes',n.id);S.notes=S.notes.filter(x=>x.id!==n.id)}
 async function purgeNotes(){const lim=Date.now()-trashDays()*864e5;let k=0;for(const n of S.notes.filter(x=>x.deletedAt&&Date.parse(x.deletedAt)<lim)){await purgeNote(n);k++}return k}
 const noteTitle=n=>(n.title||'').trim()||'Sem título';
 const noteLive=()=>S.notes.filter(n=>!n.deletedAt).sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0)||b.updatedAt.localeCompare(a.updatedAt));
@@ -856,9 +947,11 @@ async function mergeBackup(d){
  const localPh=await Store.photosAll(),phKeys=new Set(localPh.map(p=>p.taskId+'|'+p.slot));
  const phIds=new Set(localPh.map(p=>p.id));
  for(const p of d.photos||[]){if(!tOut.some(t=>t.id===p.taskId)||phKeys.has(p.taskId+'|'+p.slot)||phIds.has(p.id))continue;await Store.photoPut(p);phKeys.add(p.taskId+'|'+p.slot)}
- const localFl=await Store.filesAll(),flTasks=new Set(localFl.map(f=>f.taskId));
+ const localFl=await Store.filesAll(),flTasks=new Set(localFl.filter(f=>f.kind!=='audio').map(f=>f.taskId));
  const flIds=new Set(localFl.map(f=>f.id));
- for(const f of d.files||[]){if(!tOut.some(t=>t.id===f.taskId)||flTasks.has(f.taskId)||flIds.has(f.id))continue;await Store.filePut(f);flTasks.add(f.taskId)}
+ for(const f of d.files||[]){if(f.kind==='audio')continue;if(!tOut.some(t=>t.id===f.taskId)||flTasks.has(f.taskId)||flIds.has(f.id))continue;await Store.filePut(f);flTasks.add(f.taskId)}
+ {const donos=new Set([...(await Store.all('tasks')),...(await Store.all('notes'))].map(x=>x.id));for(const f of d.files||[])if(f.kind==='audio'&&donos.has(f.taskId)&&!flIds.has(f.id))await Store.filePut(f)}
+ {const tem=new Set((S.agenda||[]).map(c=>c.nome)),novas=(d.agenda||[]).filter(c=>!tem.has(c.nome));if(novas.length)await guardaAgenda([...(S.agenda||[]),...novas].slice(0,20))}
  {const have=new Set((S.settings.customPapers||[]).map(p=>p.id));const add=(d.customPapers||[]).filter(p=>!have.has(p.id));if(add.length)await saveSettings({customPapers:[...(S.settings.customPapers||[]),...add]})}
  {const tl=new Map(S.templates.map(m=>[m.id,m]));for(const m of d.taskTemplates||[]){const loc=tl.get(m.id);if(!loc||(m.updatedAt||'')>(loc.updatedAt||''))await Store.put('taskTemplates',m)}}
  await reloadState();S.nsel=null;
@@ -1014,7 +1107,7 @@ function distribution(L,scope,cats){const A=L.filter(t=>!t.deletedAt&&(scope==='
  return{total:A.length,byCat,byPri:[4,3,2,1].map(i=>({label:PRI[i],pri:i,n:A.filter(t=>t.priority===i).length}))}}
 /* Backup (RN12, RN13) */
 function backupStatus(st,now=Date.now(),has=true){if(!has)return{due:false,days:null};const t=st.lastBackupAt?Date.parse(st.lastBackupAt):NaN;if(isNaN(t))return{due:true,days:null};return{due:(now-t)>(st.backupAlertDays||7)*864e5,days:Math.floor((now-t)/864e5)}}
-const buildBackup=(now=new Date().toISOString())=>({app:'tarefas-app',schemaVersion:SV,exportedAt:now,tasks:S.tasks,categories:S.cats,notes:S.notes,ocorrencias:S.ocs,taskTemplates:S.templates,customPapers:S.settings.customPapers||[],settings:{theme:S.settings.theme,trashDays:S.settings.trashDays,backupAlertDays:S.settings.backupAlertDays,penFavs:favList(S.settings.penFavs),filtros:limpaFiltros(S.settings.filtros)}});
+const buildBackup=(now=new Date().toISOString())=>({app:'tarefas-app',schemaVersion:SV,exportedAt:now,tasks:S.tasks,categories:S.cats,notes:S.notes,ocorrencias:S.ocs,agenda:S.agenda||[],taskTemplates:S.templates,customPapers:S.settings.customPapers||[],settings:{theme:S.settings.theme,trashDays:S.settings.trashDays,backupAlertDays:S.settings.backupAlertDays,penFavs:favList(S.settings.penFavs),filtros:limpaFiltros(S.settings.filtros)}});
 const FORBID=new Set(['__proto__','constructor','prototype']);
 function scan(v,d){if(d>12)throw new Error('estrutura aninhada demais');if(v&&typeof v==='object')for(const k of Object.keys(v)){if(FORBID.has(k))throw new Error('chave não permitida: '+k);scan(v[k],d+1)}}
 const isS=(x,max)=>typeof x==='string'&&x.length>=1&&x.length<=max,isIso=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(x)&&!isNaN(Date.parse(x)),nul=(x,f)=>x===null||f(x);
@@ -1085,6 +1178,13 @@ function validateBackup(o){
   if(!Array.isArray(fIn)||fIn.length>5000)add('Lista de anexos inválida ou acima do limite de 5.000.');
   else if(fIn.length&&!Store.photosOK())add('Este backup contém anexos, mas este navegador não oferece armazenamento (IndexedDB). Nenhum dado foi alterado.');
   else if(Array.isArray(fIn))fIn.forEach((f,i)=>{const w='Anexo '+(i+1)+': ';
+   if(f&&f.kind==='audio'){
+    if(!isS(f.id,100)||typeof f.taskId!=='string'||!(taskIds.has(f.taskId)||notesOut.some(n=>n.id===f.taskId))){add(w+'áudio sem tarefa ou nota.');return}
+    if(!AUDIO_TIPOS.includes(f.mime)||typeof f.name!=='string'||f.name.length>200){add(w+'áudio inválido.');return}
+    if(typeof f.data!=='string'||!/^[A-Za-z0-9+/]+={0,2}$/.test(f.data)||f.data.length%4!==0||f.data.length>Math.ceil(AUDIO_MAX*4/3)+8){add(w+'conteúdo inválido.');return}
+    let u;try{u=unb64(f.data)}catch(e){add(w+'conteúdo inválido.');return}
+    if(u.length<8||u.length>AUDIO_MAX||!audioOk(f.mime,u)){add(w+'conteúdo não corresponde a um áudio.');return}
+    filesOut.push({id:f.id,taskId:f.taskId,kind:'audio',name:f.name,mime:f.mime,size:u.length,createdAt:isIso(f.createdAt)?f.createdAt:new Date().toISOString(),blob:new Blob([u],{type:f.mime})});return}
    if(!f||typeof f!=='object'||!isS(f.id,100)||typeof f.taskId!=='string'||!taskIds.has(f.taskId)){add(w+'vínculo com tarefa inválido.');return}
    if(fTask.has(f.taskId)){add(w+'mais de um anexo para a mesma tarefa.');return}
    if(f.kind==='pdf'){if(f.mime!=='application/pdf'){add(w+'tipo declarado não confere.');return}}
@@ -1127,12 +1227,13 @@ function validateBackup(o){
     if(!x||typeof x!=='object'||!isS(x.id,100)||oIds.has(x.id)||!isIso(x.createdAt)||!isIso(x.updatedAt)||!(x.deletedAt==null||isIso(x.deletedAt))){add(w+'estrutura inválida ou id repetido.');return}
     const e=vOc(x);if(Object.keys(e).length){add(w+Object.values(e)[0]);return}
     oIds.add(x.id);ocOut.push(ocLimpa(x))})}
+  const agIn=o.agenda===undefined?null:limpaAgenda(o.agenda);if(o.agenda!==undefined&&!agIn)add('Agenda importada inválida.');
   if(errs.length)return{ok:false,errors:errs};
   const ex=isIso(o.exportedAt)?o.exportedAt:null,pk=k=>st[k]===undefined?DS[k]:st[k];
-  return{ok:true,data:{ocorrencias:oIn===null?null:ocOut,tasks,categories:cats,photos,notes:notesOut,files:filesOut,taskTemplates:tplOut,customPapers:papOut,settings:{...DS,theme:pk('theme'),trashDays:pk('trashDays'),backupAlertDays:pk('backupAlertDays'),penFavs:favList(st.penFavs),...(Array.isArray(st.filtros)?{filtros:limpaFiltros(st.filtros)}:{}),lastBackupAt:ex}},summary:{tasks:tasks.length,cats:cats.length,photos:photos.length,notes:notesOut.length,exportedAt:ex}}
+  return{ok:true,data:{agenda:agIn,ocorrencias:oIn===null?null:ocOut,tasks,categories:cats,photos,notes:notesOut,files:filesOut,taskTemplates:tplOut,customPapers:papOut,settings:{...DS,theme:pk('theme'),trashDays:pk('trashDays'),backupAlertDays:pk('backupAlertDays'),penFavs:favList(st.penFavs),...(Array.isArray(st.filtros)?{filtros:limpaFiltros(st.filtros)}:{}),lastBackupAt:ex}},summary:{tasks:tasks.length,cats:cats.length,photos:photos.length,notes:notesOut.length,exportedAt:ex}}
  }catch(e){return bad('Arquivo inválido: '+((e&&e.message)||'estrutura inesperada')+'.')}}
-async function applyImport(d){if(!d.settings.filtros&&S.settings.filtros)d={...d,settings:{...d.settings,filtros:S.settings.filtros}};await Store.replaceAll(d);if(d.ocorrencias){for(const o of [...S.ocs])await Store.del('meta','oc:'+o.id);if(d.ocorrencias.length)await Store.putMany('meta',d.ocorrencias.map(o=>({key:'oc:'+o.id,value:o})));S.ocs=d.ocorrencias}S.templates=d.taskTemplates||[];if(d.customPapers)await saveSettings({customPapers:d.customPapers});S.tasks=d.tasks;S.notes=d.notes||[];S.nsel=null;S.cats=d.categories;S.settings={...DS,...d.settings};S.f=newF();S.cal=null;S.open=new Set();S.photoSet=new Set((d.photos||[]).map(p=>p.taskId))}
-async function reloadState(){S.ocs=(await Store.all('meta')).filter(x=>String(x.key).startsWith('oc:')).map(x=>x.value);S.templates=await Store.all('taskTemplates');S.tasks=await Store.all('tasks');S.cats=await Store.all('categories');S.notes=await Store.all('notes');const m=(await Store.all('meta')).find(x=>x.key==='settings');S.settings={...DS,...((m&&m.value)||{})};S.photoSet=await Store.photoTaskIds()}
+async function applyImport(d){if(!d.settings.filtros&&S.settings.filtros)d={...d,settings:{...d.settings,filtros:S.settings.filtros}};await Store.replaceAll(d);if(d.ocorrencias){for(const o of [...S.ocs])await Store.del('meta','oc:'+o.id);if(d.ocorrencias.length)await Store.putMany('meta',d.ocorrencias.map(o=>({key:'oc:'+o.id,value:o})));S.ocs=d.ocorrencias}if(d.agenda)await guardaAgenda(d.agenda);S.templates=d.taskTemplates||[];if(d.customPapers)await saveSettings({customPapers:d.customPapers});S.tasks=d.tasks;S.notes=d.notes||[];S.nsel=null;S.cats=d.categories;S.settings={...DS,...d.settings};S.f=newF();S.cal=null;S.open=new Set();S.photoSet=new Set((d.photos||[]).map(p=>p.taskId))}
+async function reloadState(){S.agenda=((await Store.all('meta')).find(x=>x.key==='agenda')||{}).value||[];S.ocs=(await Store.all('meta')).filter(x=>String(x.key).startsWith('oc:')).map(x=>x.value);S.templates=await Store.all('taskTemplates');S.tasks=await Store.all('tasks');S.cats=await Store.all('categories');S.notes=await Store.all('notes');const m=(await Store.all('meta')).find(x=>x.key==='settings');S.settings={...DS,...((m&&m.value)||{})};S.photoSet=await Store.photoTaskIds()}
 const BG={rec:null,url:null};
 /* Ícones de função (SVG): cada desenho representa a finalidade da opção do menu */
 const SVGNS='http://www.w3.org/2000/svg';
@@ -1474,7 +1575,7 @@ function vNotes(){
     const acts=[];
     const foot=[];if(!lt&&!n.taskId)acts.push(h('button',{class:'btn vbtn',type:'button',onclick:()=>{clearTimeout(timer);guard(async()=>{const r=await saveNote({...cur,title:t.value,text:x.value});if(!r.ok){say(Object.values(r.errors)[0]);return}cur=adopt(r.note);openConvert(r.note)})}},ic('virar'),h('span',{},'Virar tarefa')));
     if(!lt&&!n.taskId&&(x.value||'').includes('\n'))foot.push(h('button',{class:'btn',type:'button',onclick:()=>{clearTimeout(timer);guard(async()=>{const r=await saveNote({...cur,title:t.value,text:x.value});if(!r.ok){say(Object.values(r.errors)[0]);return}cur=adopt(r.note);openLinesConvert(r.note)})}},'Uma tarefa por linha'));
-    ed.append(h('div',{class:'shead'},ic('raio','bolt'),st),h('div',{class:'tiles'},modeBtn,h('button',{class:'btn',type:'button',onclick:()=>temPdf(cur)?guard(()=>printCaneta(noteTitle(cur),cur.pages)):printNote(cur,x.value)},ic('pdf'),h('span',{},'Exportar PDF')),h('button',{class:'btn',type:'button',onclick:()=>guard(()=>exportNoteFile(cur))},ic('bloco'),h('span',{},'Exportar nota')),h('button',{class:'btn',type:'button',onclick:()=>guard(()=>shareNote({...cur,title:t.value},x.value))},ic('virar'),h('span',{},'Compartilhar'))));
+    ed.append(h('div',{class:'shead'},ic('raio','bolt'),st),h('div',{class:'tiles'},modeBtn,h('button',{class:'btn',type:'button',onclick:()=>temPdf(cur)?guard(()=>printCaneta(noteTitle(cur),cur.pages)):printNote(cur,x.value)},ic('pdf'),h('span',{},'Exportar PDF')),h('button',{class:'btn',type:'button',onclick:()=>guard(()=>exportNoteFile(cur))},ic('bloco'),h('span',{},'Exportar nota')),h('button',{class:'btn','data-audio':'1',type:'button',onclick:()=>guard(()=>abrirAudios(n.id))},ic('raio'),h('span',{},'Áudio')),h('button',{class:'btn',type:'button',onclick:()=>guard(()=>shareNote({...cur,title:t.value},x.value))},ic('virar'),h('span',{},'Compartilhar'))));
     if(link)ed.append(link);else if(acts.length)ed.append(h('div',{class:'nlink'},...acts));
     ed.append(fld('etiqueta',t,'tit'),fld('lapis',x,'txt'),h('div',{class:'nfoot'},...foot,delBtn));
     if(temPdf(cur)){const box=h('div',{class:'pdfprev'});ed.append(box);(async()=>{for(const p of pagesOf(cur))box.append(h('img',{src:await renderPageImage(p),alt:'Página do PDF'}))})()}
@@ -1818,7 +1919,7 @@ function vNotes(){
      bar.replaceChildren(...[collapsed?h('div',{class:'inkline'},h('button',{class:'btn ink-b',type:'button',onclick:()=>{S.inkBarOpen=true;paintBar()}},'▼ Mostrar barra')):line,collapsed?null:favRow(),panel,fileIn,bgIn].filter(Boolean));
    };
     paintBar();
-    ed.append(h('div',{class:'nedtop'},st,modeBtn,h('button',{class:'btn',type:'button',onclick:()=>guard(()=>exportNoteFile(cur))},'Exportar nota'),delBtn));
+    ed.append(h('div',{class:'nedtop'},st,modeBtn,h('button',{class:'btn','data-audio':'1',type:'button',onclick:()=>guard(()=>abrirAudios(n.id))},'Áudio'),h('button',{class:'btn',type:'button',onclick:()=>guard(()=>exportNoteFile(cur))},'Exportar nota'),delBtn));
     if(link)ed.append(link);
     ed.append(t,bar,wrap);
     setTimeout(draw,0);
@@ -2053,9 +2154,49 @@ function vNotes(){
      if(!r.ok){const m=Object.values(r.errors)[0];say(m);alert(m);return}render();avisoDesfazer('Movida para '+fmt(dia)+': '+t.title,{antes,prox:null})})};
    alca.addEventListener('pointermove',move);alca.addEventListener('pointerup',fim);alca.addEventListener('pointercancel',fim);pintar();requestAnimationFrame(rola)})}
  const calModo=m=>guard(async()=>{await saveSettings({calModo:m});render()});
+ /* Gravador: um só, independente da tela, para a gravação não se perder ao navegar */
+ let grav=null;
+ const mmss=ms=>{const t=Math.floor(ms/1000);return Math.floor(t/60)+':'+pad(t%60)};
+ function pararAudio(){if(grav&&grav.rec.state!=='inactive')grav.rec.stop()}
+ async function gravarAudio(dono,depois){
+  if(grav){say('Já existe uma gravação em andamento.');return}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||typeof MediaRecorder==='undefined'){alert('Este navegador não grava áudio aqui. Use o app instalado ou o site.');return}
+  let fluxo;try{fluxo=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){alert('Sem acesso ao microfone. Libere a permissão nas configurações do site.');return}
+  const tipo=['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg'].find(t=>!MediaRecorder.isTypeSupported||MediaRecorder.isTypeSupported(t));
+  const rec=new MediaRecorder(fluxo,{...(tipo?{mimeType:tipo}:{}),audioBitsPerSecond:32000}),partes=[],ini=Date.now();
+  const tempo=h('span',{role:'timer'},'0:00'),pilula=h('button',{class:'btn gravando',type:'button',onclick:pararAudio},h('span',{class:'ponto','aria-hidden':'true'}),tempo,h('span',{},'Parar'));
+  const relogio=setInterval(()=>{const ms=Date.now()-ini;tempo.textContent=mmss(ms);if(ms>=15*60000)pararAudio()},500);
+  grav={rec,dono};
+  rec.ondataavailable=e=>{if(e.data&&e.data.size)partes.push(e.data)};
+  rec.onstop=()=>{clearInterval(relogio);fluxo.getTracks().forEach(t=>t.stop());pilula.remove();grav=null;
+   guard(async()=>{await guardarAudio(dono,new Blob(partes,{type:rec.mimeType||tipo||'audio/webm'}));say('Áudio salvo.');if(depois)depois()})};
+  rec.start(1000);
+  const alvo=abertos().pop()||document.body;alvo.append(pilula)}
+ async function abrirAudios(dono){
+  if(!Store.photosOK()){alert('Áudios indisponíveis neste navegador (requer IndexedDB).');return}
+  const d=h('dialog',{class:'audios','aria-label':'Áudios'}),lista=h('div'),urls=[];
+  const solta=()=>{while(urls.length)URL.revokeObjectURL(urls.pop())};
+  const pinta=async()=>{const L=await audiosDe(dono);solta();
+   lista.replaceChildren(...(L.length?L.map(a=>{const u=URL.createObjectURL(a.blob);urls.push(u);
+    return h('div',{class:'audio'},h('div',{class:'mut'},a.name+' · '+(a.size/1024).toFixed(0)+' KB'),h('audio',{controls:'',preload:'metadata',src:u}),
+     h('button',{class:'btn dg',type:'button',onclick:()=>guard(async()=>{if(!confirm('Excluir este áudio? Não há lixeira para áudios.'))return;await Store.fileDel(a.id);await pinta()})},'Excluir'))}):[h('p',{class:'mut'},'Nenhum áudio.')]))};
+  d.append(h('h2',{},'Áudios'),h('p',{class:'mut'},'Ficam neste aparelho e no backup. A sincronização do Azure Den não os envia.'),lista,
+   h('div',{class:'row'},h('button',{class:'btn pri','data-gravar':'1',type:'button',onclick:()=>guard(()=>gravarAudio(dono,()=>{if(d.open)guard(pinta)}))},'● Gravar áudio'),
+    h('button',{class:'btn',type:'button',onclick:()=>d.close()},'Fechar')));
+  d.addEventListener('close',()=>{solta();if(grav){const p=d.querySelector('.gravando');if(p)document.body.append(p)}d.remove()});
+  document.body.append(d);await pinta();d.showModal()}
+ function agendaImportar(){
+  const i=h('input',{type:'file',accept:'.ics,text/calendar',style:'display:none',onchange:()=>{const f=i.files&&i.files[0];i.remove();if(!f)return;guard(async()=>{
+    if(f.size>ICS_MAX)throw new Error('Arquivo de agenda acima de 5 MB.');
+    const c=icsLer(await f.text(),f.name);await salvarAgenda(c);render();
+    say(c.nome+': '+c.eventos.length+' compromisso(s) importado(s).'+(c.parciais?' '+c.parciais+' com repetição não suportada (só a 1ª data).':''))})}});
+  document.body.append(i);i.click()}
+ const agendaBarra=()=>h('div',{class:'agbar'},h('button',{class:'btn','data-agenda':'1',type:'button',onclick:agendaImportar},'Importar agenda (.ics)'),
+  ...(S.agenda||[]).map(c=>h('button',{class:'btn agcal',type:'button','aria-label':'Remover agenda '+c.nome,onclick:()=>guard(async()=>{if(!confirm('Remover a agenda "'+c.nome+'" do app? O calendário original não é alterado.'))return;await removerAgenda(c.nome);render()})},c.nome+' ✕')));
+ const agItem=e=>h('li',{class:'agit'},h('strong',{},e.h?e.h+(e.fim?'–'+e.fim:''):'Dia todo'),h('span',{},e.t),h('span',{class:'mut'},[e.loc,e.cal].filter(Boolean).join(' · ')));
  const modoBotoes=m=>h('div',{class:'row modos',style:'margin:0 0 8px'},...[['mes','Mês'],['semana','Semana']].map(([k,n])=>h('button',{class:'btn'+(m===k?' pri':''),type:'button','aria-pressed':String(m===k),onclick:()=>calModo(k)},n)));
  function vSemana(){
-  const td=today(),dias=semanaDe(S.cal.sel),by=groupByDue(S.tasks);
+  const td=today(),dias=semanaDe(S.cal.sel),by=groupByDue(S.tasks),ag=agendaDias(S.agenda,dias[0],dias[6]);
   const ir=ds=>{const p=ds.split('-').map(Number);S.cal={y:p[0],m:p[1],sel:ds};render()};
   return h('div',{},modoBotoes('semana'),
    h('div',{class:'row',style:'margin:0 0 8px;align-items:center;flex-wrap:nowrap'},h('button',{class:'btn',type:'button','aria-label':'Semana anterior',onclick:()=>ir(addD(S.cal.sel,-7))},'‹'),
@@ -2064,24 +2205,26 @@ function vNotes(){
    h('p',{class:'mut',style:'margin:0 0 8px'},'Arraste pelo ⠿ para mudar o dia.'),
    h('div',{class:'semana'},...dias.map((ds,i)=>h('section',{class:'sdia'+(ds===td?' today':''),'data-dia':ds},
     h('div',{class:'scab'},h('strong',{},WD[i]+' '+ds.slice(8,10)+'/'+ds.slice(5,7)),h('button',{class:'btn',type:'button','aria-label':'Nova tarefa em '+fmt(ds),onclick:()=>openTask(null,{dueDate:ds})},'+')),
+    ...(ag[ds]||[]).map(e=>h('div',{class:'sag'},(e.h?e.h+' ':'')+e.t)),
     ...(by[ds]||[]).map(t=>{const alca=t.status==='done'?null:h('button',{class:'alca',type:'button','aria-label':'Arrastar '+t.title},'⠿');
      const item=h('div',{class:'sit'+(t.status==='done'?' done':'')},alca||'',h('button',{class:'sabrir',type:'button',onclick:()=>openTask(t)},(t.dueTime?t.dueTime+' ':'')+t.title));
-     if(alca)arrastarDia(alca,item,t);return item})))))}
+     if(alca)arrastarDia(alca,item,t);return item})))),agendaBarra())}
  function vCal(){
   const td=today();if(!S.cal){const p=td.split('-').map(Number);S.cal={y:p[0],m:p[1],sel:td}}
   if(S.settings.calModo==='semana')return vSemana();
-  const c=S.cal,grid=monthGrid(c.y,c.m),by=groupByDue(S.tasks),cur=c.y+'-'+pad(c.m);
+  const c=S.cal,grid=monthGrid(c.y,c.m),by=groupByDue(S.tasks),cur=c.y+'-'+pad(c.m),ag=agendaDias(S.agenda,grid[0],grid[grid.length-1]),al=agendaDias(S.agenda,c.sel,c.sel)[c.sel]||[];
   const mv=n=>{let m=c.m+n,y=c.y;if(m<1){m=12;y--}if(m>12){m=1;y++}S.cal={...c,y,m};render()};
   const go=ds=>{const p=ds.split('-').map(Number);S.cal={y:p[0],m:p[1],sel:ds};render()};
   const dl=by[c.sel]||[];
   return h('div',{},modoBotoes('mes'),
    h('div',{class:'row',style:'margin:0 0 8px;align-items:center;flex-wrap:nowrap'},h('button',{class:'btn',type:'button','aria-label':'Mês anterior',onclick:()=>mv(-1)},'‹'),h('h2',{style:'margin:0;font-size:1.1rem;flex:1;text-align:center'},MESES[c.m-1]+' de '+c.y),h('button',{class:'btn',type:'button','aria-label':'Próximo mês',onclick:()=>mv(1)},'›'),h('button',{class:'btn',type:'button',onclick:()=>go(td)},'Hoje')),
    h('div',{class:'cal'},...WD.map(w=>h('div',{class:'wd'},w)),...grid.map(ds=>{const L=by[ds]||[];
-    return h('button',{type:'button',class:'day'+(ds.slice(0,7)===cur?'':' dim')+(ds===td?' today':''),'aria-pressed':String(ds===c.sel),'aria-current':ds===td?'date':null,'aria-label':fmt(ds)+', '+L.length+' tarefa(s)',onclick:()=>go(ds)},
-     h('span',{class:'n'},+ds.slice(8,10)),L.length?h('span',{class:'bd'},L.length):null,...L.slice(0,3).map(t=>h('span',{class:'ct'},t.title)))})),
+    return h('button',{type:'button',class:'day'+(ds.slice(0,7)===cur?'':' dim')+(ds===td?' today':''),'aria-pressed':String(ds===c.sel),'aria-current':ds===td?'date':null,'aria-label':fmt(ds)+', '+L.length+' tarefa(s)'+(ag[ds]?', '+ag[ds].length+' compromisso(s)':''),onclick:()=>go(ds)},
+     h('span',{class:'n'},+ds.slice(8,10)),L.length?h('span',{class:'bd'},L.length):null,ag[ds]?h('span',{class:'agp','aria-hidden':'true'}):null,...L.slice(0,3).map(t=>h('span',{class:'ct'},t.title)),...(ag[ds]||[]).slice(0,Math.max(0,3-L.length)).map(e=>h('span',{class:'ct ev'},e.t)))})),
+   al.length?h('section',{},h('h2',{style:'font-size:1.05rem;margin:16px 0 8px'},'Compromissos de '+fmt(c.sel)+' ('+al.length+')'),h('ul',{},...al.map(agItem))):null,
    h('h2',{style:'font-size:1.05rem;margin:16px 0 8px'},'Tarefas de '+fmt(c.sel)+' ('+dl.length+')'),
    h('div',{class:'row',style:'margin:0 0 8px'},h('button',{class:'btn pri',type:'button',onclick:()=>openTask(null,{dueDate:c.sel})},'+ Nova tarefa neste dia')),
-   dl.length?h('ul',{},...dl.map(card)):h('p',{class:'mut'},'Nenhuma tarefa com prazo neste dia.'))}
+   dl.length?h('ul',{},...dl.map(card)):h('p',{class:'mut'},'Nenhuma tarefa com prazo neste dia.'),agendaBarra())}
 
  function vBusca(){
   const box=h('div');
@@ -2144,7 +2287,7 @@ function vNotes(){
   const okP=Store.photosOK(),ph=t&&okP?await Store.photosOf(t.id):[];
   const slot=s=>{const r=ph.find(x=>x.slot===s)||null;return{existing:r,desc:r?(r.desc||''):'',blob:null,url:null,removed:false}};
   const stg={before:slot('before'),after:slot('after')};
-  const attEx=t&&okP&&t.noteId?((await Store.fileOf(t.id))[0]||null):null;const att={existing:attEx,pending:null,removed:false};
+  const attEx=t&&okP&&t.noteId?((await Store.fileOf(t.id)).find(x=>x.kind!=='audio')||null):null;const att={existing:attEx,pending:null,removed:false};
   const fld=(k,l,el)=>[h('label',{for:'f-'+k},l),el,h('div',{class:'err',id:'e-'+k})];
   const sel=(k,o,v)=>{const s=h('select',{id:'f-'+k},...o.map(([a,b])=>h('option',{value:a},b)));s.value=String(v??'');return s};
   f.title=h('input',{id:'f-title',maxlength:'200',autocomplete:'off'});f.title.value=d.title;
@@ -2206,6 +2349,7 @@ function vNotes(){
    ...fld('subtasks','Checklist',h('div',{},sbox,h('div',{class:'row'},h('div',{class:'grow'},addI),h('button',{class:'btn',type:'button',onclick:addS},'Adicionar item')))),
    photoSec,
    d.noteId?attBlock(att,okP):null,
+   t&&okP?h('div',{class:'row'},h('button',{class:'btn','data-audio':'1',type:'button',onclick:()=>guard(()=>abrirAudios(t.id))},'Áudios desta tarefa')):null,
    h('div',{class:'row'},h('button',{class:'btn pri',type:'submit'},'Salvar tarefa'),h('button',{class:'btn',type:'button',onclick:()=>dlg.close()},'Cancelar')));
   dlg.replaceChildren(form);dlg.showModal();f.title.focus()}
 
@@ -2264,7 +2408,7 @@ function vNotes(){
    h('div',{class:'row'},h('button',{class:'btn pri',type:'button',onclick:exportNow},'Exportar backup (JSON)'),h('button',{class:'btn',type:'button',onclick:()=>$('imf').click()},'Importar backup…')),
    h('label',{for:'s-bk'},'Avisar quando o último backup tiver mais de (dias)'),dn,
    h('p',{class:'mut'},'A importação substitui todos os dados atuais. O arquivo de backup fica em texto claro: guarde-o em local seguro.'),
-   h('p',{class:'mut'},'Se você mover ou renomear este arquivo, alguns navegadores passam a tratá-lo como um novo local de armazenamento e os dados deixam de aparecer: exporte um backup antes.'),h('p',{class:'mut'},'Armazenamento em uso: '+S.storage+'.'),h('p',{class:'mut'},'Os dados ficam somente neste navegador. O aplicativo não faz requisições de rede.'),h('p',{class:'mut'},'Tarefas v4.8.0 · PDF, grade de notas e tarefas ao lado'))}
+   h('p',{class:'mut'},'Se você mover ou renomear este arquivo, alguns navegadores passam a tratá-lo como um novo local de armazenamento e os dados deixam de aparecer: exporte um backup antes.'),h('p',{class:'mut'},'Armazenamento em uso: '+S.storage+'.'),h('p',{class:'mut'},'Os dados ficam somente neste navegador. O aplicativo não faz requisições de rede.'),h('p',{class:'mut'},'Tarefas v4.9.0 · áudio anexado e agenda .ics'))}
 
  /* O Android amplia todo texto conforme a fonte do sistema, sem ampliar as molduras. SYSK é essa ampliação, medida
     com a fonte embutida (largura conhecida); os tamanhos do app são divididos por ela. Quem amplia o texto é Ajustes > Tamanho do texto. */
@@ -2718,7 +2862,7 @@ function miniPagina(page){const c=document.createElement('canvas');c.width=300;c
   for(const tx of page.texts||[]){x.fillStyle='#111111';x.font=(tx.s||18)+'px sans-serif';String(tx.t||'').split('\n').forEach((ln,i)=>x.fillText(ln,tx.x,tx.y+(tx.s||18)*(i+1)))}};
  paint();return c}
 const temPdf=n=>pagesOf(n).some(p=>p.images.some(i=>i.bg));
-const api={pdfPagina,tarefasAoLado,caudaPrevista,semanaDe,adiarData,gesto,aplicarGesto,desfazerGesto,buscaGeral,juntaOcr,salvarFiltro,removerFiltro,noteLive,agRegra,mapsHref,vOc,ocTexto,relatorioTexto,saveOc,removeOc,restoreOc,purgeOc,parseQuick,taskText,listText,mailHref,agLink,agIcs,validDate,vTask,vCat,Store,S,load,saveTask,toggleDone,removeTask,saveCat,removeCat,saveSettings,today,filterTasks,addD,newF,restoreTask,purgeTask,emptyTrash,purgeExpired,nextDate,dow,sections,recLabel,normRec,monthGrid,groupByDue,recompressPhotos,mergeBackup,dueAlerts,overdueDigest,sendNotif,ocrLines,estimateBackupMB,newNote,saveNote,setNoteDeleted,purgeNotes,purgeNote,noteLive,noteTitle,buildBackupAsync,checkStage,compressImage,commitPhotos,commitAtt,readAtt,validInk,inkToImage,validateBackup,buildBackup,applyImport,reloadState,backupStatus,completedSeries,punctuality,distribution,windowOf,fmtDT};
+const api={icsLer,agendaDias,salvarAgenda,removerAgenda,guardarAudio,audiosDe,pdfPagina,tarefasAoLado,caudaPrevista,semanaDe,adiarData,gesto,aplicarGesto,desfazerGesto,buscaGeral,juntaOcr,salvarFiltro,removerFiltro,noteLive,agRegra,mapsHref,vOc,ocTexto,relatorioTexto,saveOc,removeOc,restoreOc,purgeOc,parseQuick,taskText,listText,mailHref,agLink,agIcs,validDate,vTask,vCat,Store,S,load,saveTask,toggleDone,removeTask,saveCat,removeCat,saveSettings,today,filterTasks,addD,newF,restoreTask,purgeTask,emptyTrash,purgeExpired,nextDate,dow,sections,recLabel,normRec,monthGrid,groupByDue,recompressPhotos,mergeBackup,dueAlerts,overdueDigest,sendNotif,ocrLines,estimateBackupMB,newNote,saveNote,setNoteDeleted,purgeNotes,purgeNote,noteLive,noteTitle,buildBackupAsync,checkStage,compressImage,commitPhotos,commitAtt,readAtt,validInk,inkToImage,validateBackup,buildBackup,applyImport,reloadState,backupStatus,completedSeries,punctuality,distribution,windowOf,fmtDT};
 if(typeof document==='undefined')globalThis.__TAREFAS__=api;else boot();
 })();
 </script>
