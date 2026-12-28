@@ -666,7 +666,7 @@ dialog.audios{width:min(520px,94vw)}.audio{border:1px solid var(--bi);border-rad
 <dialog id="agd" aria-labelledby="agttl"></dialog>
 <dialog id="pgd" aria-labelledby="pgttl"></dialog>
 <div id="printArea" aria-hidden="true"></div>
-<input id="imf" class="sr" type="file" accept=".json,application/json" tabindex="-1" aria-hidden="true">
+<input id="imf" class="sr" type="file" accept=".json,application/json,.txt,text/plain" tabindex="-1" aria-hidden="true">
 <noscript>Este aplicativo requer JavaScript.</noscript>
 <script>
 (()=>{
@@ -1516,7 +1516,7 @@ const h=(tag,a={},...kids)=>{const e=document.createElement(tag);
 function boot(){
  const $=id=>document.getElementById(id),mq=matchMedia('(prefers-color-scheme: dark)'),dlg=$('dlg');
  const say=m=>{$('live').textContent='';setTimeout(()=>{$('live').textContent=m},30)};
- const applyTheme=()=>{const t=window.azureDenPonte?.tema()||S.settings.theme;document.documentElement.dataset.theme=t==='system'?(mq.matches?'dark':'light'):t};
+ const applyTheme=()=>{const t=globalThis.azureDenPonte?.tema()||S.settings.theme;document.documentElement.dataset.theme=t==='system'?(mq.matches?'dark':'light'):t};
  mq.addEventListener('change',applyTheme);
  const guard=async fn=>{try{return await fn()}catch(e){say('Falha ao gravar os dados.');alert('Falha ao gravar os dados: '+(e&&e.message||e))}};
  const VIEWS=[['notes','Notas'],['kanban','Kanban'],['tasks','Tarefas'],['menu','Visão geral'],['today','Hoje'],['calendar','Calendário'],['busca','Buscar'],['ocs','Ocorrências'],['stats','Indicadores'],['cats','Categorias'],['trash','Lixeira'],['arquivo','Arquivo'],['settings','Ajustes']];
@@ -2391,6 +2391,22 @@ function vNotes(){
  async function downloadBackup(){const obj=await buildBackupAsync();const u=URL.createObjectURL(new Blob([JSON.stringify(obj)],{type:'application/json'})),a=h('a',{href:u,download:'tarefas-backup-'+today()+'.json'});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000)}
  const exportNow=()=>guard(async()=>{const est=await estimateBackupMB();if(est>100&&!confirm('O backup deve ter cerca de '+est.toFixed(0)+' MB por causa das fotos e PDFs. Em celulares, arquivos grandes podem demorar ou falhar na importação. Exportar mesmo assim?'))return;await downloadBackup();await markBackup();render();say('Backup exportado.')});
  const imp=$('imp');
+ /* Backup no Google Drive pelo menu Compartilhar do Android: o app não se conecta ao Drive.
+    O Chrome recusa .json no compartilhamento e limita a 50 MB, por isso o arquivo sai como .txt (mesmo conteúdo). */
+ let bkPronto=null,bkOcupado=false;
+ async function compartilhaBackup(file,segundo){
+  try{await navigator.share({files:[file],title:file.name});bkPronto=null;await markBackup();render();toast('Backup entregue ao compartilhamento. Confira no Drive se o arquivo chegou.')}
+  catch(e){const n=e&&e.name;
+   /* o navegador só compartilha logo após um toque: backup demorado pede um segundo */
+   if(n==='NotAllowedError'&&!segundo){bkPronto={file,em:Date.now()};render();toast('Backup pronto. Toque em "Enviar agora".')}
+   else if(n!=='AbortError'){bkPronto=null;render();alert('O compartilhamento falhou. Use "Exportar backup (JSON)" e envie o arquivo pelo app do Drive.')}}}
+ const backupNoDrive=()=>guard(async()=>{if(bkOcupado)return;bkOcupado=true;
+  try{bkPronto=null;const obj=await buildBackupAsync(),file=new File([JSON.stringify(obj)],'tarefas-backup-'+today()+'.txt',{type:'text/plain'});
+   const mb=(file.size/1048576).toFixed(1).replace('.',',');
+   const grande=file.size>50*1048576,suporta=typeof navigator.share==='function'&&!!navigator.canShare&&navigator.canShare({files:[file]});
+   if(grande||!suporta){if(!confirm((grande?'O backup tem '+mb+' MB e o compartilhamento aceita até 50 MB.':'Este navegador não compartilha arquivos.')+' Baixar o arquivo para você enviar pelo app do Drive?'))return;await downloadBackup();await markBackup();render();return}
+   await compartilhaBackup(file,false)}
+  finally{bkOcupado=false}});
  const doImp=(v,at)=>guard(async()=>{const d=v.data,ex=d.settings.lastBackupAt;d.settings.lastBackupAt=at&&(!ex||at>ex)?at:ex;await applyImport(d);imp.close();S.view='today';applyTheme();render();say('Backup importado: '+d.tasks.length+' tarefa(s) e '+d.categories.length+' categoria(s).')});
  function askImport(v){
   imp.replaceChildren(h('h2',{id:'ittl'},'Importar backup'),
@@ -2554,10 +2570,12 @@ function vNotes(){
    h('div',{class:'bgc'},h('p',{class:'mut',style:'margin:0'},Store.photosOK()?(BG.url?'Fundo ativo.':'Nenhum fundo definido.'):'Indisponível neste navegador (requer IndexedDB).'),bgIn,bgRm,opL,op),
    h('h2',{style:'font-size:1.05rem;margin:20px 0 8px'},'Backup'),
    h('p',{class:b.due?'warn':'mut'},S.settings.lastBackupAt?'Último backup: '+fmtDT(S.settings.lastBackupAt)+' (há '+b.days+' dia(s)).':'Nenhum backup exportado ainda.'),
-   h('div',{class:'row'},h('button',{class:'btn pri',type:'button',onclick:exportNow},'Exportar backup (JSON)'),h('button',{class:'btn',type:'button',onclick:()=>$('imf').click()},'Importar backup…')),
+   h('div',{class:'row'},h('button',{class:'btn pri',type:'button',onclick:exportNow},'Exportar backup (JSON)'),h('button',{class:'btn pri','data-bk':'drive',type:'button',onclick:backupNoDrive},'Enviar para o Google Drive'),h('button',{class:'btn',type:'button',onclick:()=>$('imf').click()},'Importar backup…')),
+   bkPronto&&Date.now()-bkPronto.em<3e5?h('div',{class:'row'},h('button',{class:'btn pri','data-bk':'agora',type:'button',onclick:()=>guard(()=>compartilhaBackup(bkPronto.file,true))},'Enviar agora ('+(bkPronto.file.size/1048576).toFixed(1).replace('.',',')+' MB)')):null,
+   h('p',{class:'mut'},'No menu que abrir, escolha "Drive". O arquivo vai como .txt, com todo o conteúdo do app em texto claro (tarefas, notas, fotos e áudios). Para restaurar, use "Importar backup…" e escolha o arquivo no Drive.'),
    h('label',{for:'s-bk'},'Avisar quando o último backup tiver mais de (dias)'),dn,
    h('p',{class:'mut'},'A importação substitui todos os dados atuais. O arquivo de backup fica em texto claro: guarde-o em local seguro.'),
-   h('p',{class:'mut'},'Se você mover ou renomear este arquivo, alguns navegadores passam a tratá-lo como um novo local de armazenamento e os dados deixam de aparecer: exporte um backup antes.'),h('p',{class:'mut'},'Armazenamento em uso: '+S.storage+'.'),h('p',{class:'mut'},'Os dados ficam somente neste navegador. O aplicativo não faz requisições de rede.'),h('p',{class:'mut'},'Tarefas v4.12.0 · Google Agenda'))}
+   h('p',{class:'mut'},'Se você mover ou renomear este arquivo, alguns navegadores passam a tratá-lo como um novo local de armazenamento e os dados deixam de aparecer: exporte um backup antes.'),h('p',{class:'mut'},'Armazenamento em uso: '+S.storage+'.'),h('p',{class:'mut'},'Os dados ficam neste navegador. Só saem do aparelho quando você usa o Google Agenda, o ditado, o compartilhamento ou a sincronização do Azure Den.'),h('p',{class:'mut'},'Tarefas v4.13.0 · backup no Drive'))}
 
  /* O Android amplia todo texto conforme a fonte do sistema, sem ampliar as molduras. SYSK é essa ampliação, medida
     com a fonte embutida (largura conhecida); os tamanhos do app são divididos por ela. Quem amplia o texto é Ajustes > Tamanho do texto. */
