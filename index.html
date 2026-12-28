@@ -642,6 +642,7 @@ dialog.audios{width:min(520px,94vw)}.audio{border:1px solid var(--bi);border-rad
 .btn.ouvindo{background:#7a0c1e;color:#fff;border-color:#ff6b7d}
 .qline>[data-ditar]{flex:none}
 </style>
+<script src="/AzureHUB/shared/ponte.js" defer></script>
 </head>
 <body>
 <div id="bgl" aria-hidden="true" hidden></div>
@@ -1060,7 +1061,8 @@ const notifSent=new Set((()=>{try{return JSON.parse(localStorage.getItem(NOTIF_K
 function markNotifSent(){try{localStorage.setItem(NOTIF_KEY,JSON.stringify([...notifSent].filter(k=>k.endsWith(today())).slice(-500)))}catch(e){}}
 function dueAlerts(tasks,td,hm,sent){const out=[];for(const t of tasks){if(t.deletedAt||t.archivedAt||t.status==='done'||!t.dueDate||t.dueDate!==td||!t.dueTime)continue;if(hm<t.dueTime)continue;const k=t.id+'|'+td;if(sent.has(k))continue;sent.add(k);out.push(t)}return out}
 function overdueDigest(tasks,td,hm,sent){const od=tasks.filter(t=>!t.deletedAt&&!t.archivedAt&&t.status!=='done'&&t.dueDate&&lateNow(t,td,hm));const k='digest|'+td;if(!od.length||sent.has(k))return null;sent.add(k);return od}
-function sendNotif(title,body,tag){try{if(typeof Notification==='undefined'||Notification.permission!=='granted')return false;const n=new Notification(title,{body,tag});n.onclick=()=>{try{window.focus()}catch(e){}n.close()};return true}catch(e){return false}}
+/* No Android, new Notification() falha: o aviso tem de sair pelo service worker. */
+function sendNotif(title,body,tag){try{if(typeof Notification==='undefined'||Notification.permission!=='granted')return false;const o={body,tag,icon:'icon-192.png'};const direto=()=>{try{const n=new Notification(title,o);n.onclick=()=>{try{window.focus()}catch(e){}n.close()}}catch(e){}};if(navigator.serviceWorker){navigator.serviceWorker.getRegistration().then(r=>r&&r.showNotification?r.showNotification(title,o):direto()).catch(direto)}else direto();return true}catch(e){return false}}
 const INK_UNIT=1000;
 /* Diagnóstico da S Pen: registra o que o navegador envia ao pressionar o botão lateral. Não altera o desenho. */
 const PENLOG=[];let PENLAST=null;
@@ -1514,7 +1516,7 @@ const h=(tag,a={},...kids)=>{const e=document.createElement(tag);
 function boot(){
  const $=id=>document.getElementById(id),mq=matchMedia('(prefers-color-scheme: dark)'),dlg=$('dlg');
  const say=m=>{$('live').textContent='';setTimeout(()=>{$('live').textContent=m},30)};
- const applyTheme=()=>{const t=S.settings.theme;document.documentElement.dataset.theme=t==='system'?(mq.matches?'dark':'light'):t};
+ const applyTheme=()=>{const t=window.azureDenPonte?.tema()||S.settings.theme;document.documentElement.dataset.theme=t==='system'?(mq.matches?'dark':'light'):t};
  mq.addEventListener('change',applyTheme);
  const guard=async fn=>{try{return await fn()}catch(e){say('Falha ao gravar os dados.');alert('Falha ao gravar os dados: '+(e&&e.message||e))}};
  const VIEWS=[['notes','Notas'],['kanban','Kanban'],['tasks','Tarefas'],['menu','Visão geral'],['today','Hoje'],['calendar','Calendário'],['busca','Buscar'],['ocs','Ocorrências'],['stats','Indicadores'],['cats','Categorias'],['trash','Lixeira'],['arquivo','Arquivo'],['settings','Ajustes']];
@@ -2555,7 +2557,7 @@ function vNotes(){
    h('div',{class:'row'},h('button',{class:'btn pri',type:'button',onclick:exportNow},'Exportar backup (JSON)'),h('button',{class:'btn',type:'button',onclick:()=>$('imf').click()},'Importar backup…')),
    h('label',{for:'s-bk'},'Avisar quando o último backup tiver mais de (dias)'),dn,
    h('p',{class:'mut'},'A importação substitui todos os dados atuais. O arquivo de backup fica em texto claro: guarde-o em local seguro.'),
-   h('p',{class:'mut'},'Se você mover ou renomear este arquivo, alguns navegadores passam a tratá-lo como um novo local de armazenamento e os dados deixam de aparecer: exporte um backup antes.'),h('p',{class:'mut'},'Armazenamento em uso: '+S.storage+'.'),h('p',{class:'mut'},'Os dados ficam somente neste navegador. O aplicativo não faz requisições de rede.'),h('p',{class:'mut'},'Tarefas v4.11.1 · Google Agenda'))}
+   h('p',{class:'mut'},'Se você mover ou renomear este arquivo, alguns navegadores passam a tratá-lo como um novo local de armazenamento e os dados deixam de aparecer: exporte um backup antes.'),h('p',{class:'mut'},'Armazenamento em uso: '+S.storage+'.'),h('p',{class:'mut'},'Os dados ficam somente neste navegador. O aplicativo não faz requisições de rede.'),h('p',{class:'mut'},'Tarefas v4.12.0 · Google Agenda'))}
 
  /* O Android amplia todo texto conforme a fonte do sistema, sem ampliar as molduras. SYSK é essa ampliação, medida
     com a fonte embutida (largura conhecida); os tamanhos do app são divididos por ela. Quem amplia o texto é Ajustes > Tamanho do texto. */
