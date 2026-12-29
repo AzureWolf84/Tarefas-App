@@ -1257,7 +1257,7 @@ function validateBackup(o){
    if(tid.has(t.id)){add(w+'id repetido.');return}tid.add(t.id);
    if(!Number.isFinite(t.order)||!isIso(t.createdAt)||!isIso(t.updatedAt)||!nul(t.completedAt,isIso)||!nul(t.completedDate,validDate)||!nul(t.deletedAt,isIso)||!nul(t.categoryId,x=>isS(x,100))||!nul(t.seriesId,x=>isS(x,100))||!nul(t.dueDate,validDate)){add(w+'campos de data ou identificação inválidos.');return}
    if(!Array.isArray(t.tags)||!Array.isArray(t.subtasks)||t.subtasks.some(x=>!x||typeof x!=='object'||!isS(x.id,100))){add(w+'tags ou checklist inválidos.');return}
-   const nt={local:typeof t.local==='string'?t.local.trim():'',id:t.id,dueTime:(t.dueDate&&typeof t.dueTime==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(t.dueTime))?t.dueTime:null,noteId:typeof t.noteId==='string'?t.noteId:null,archivedAt:(t.status==='done'&&isIso(t.archivedAt))?t.archivedAt:null,title:t.title.trim(),notes:t.notes===undefined?'':t.notes,priority:t.priority,status:t.status,dueDate:t.dueDate,categoryId:t.categoryId,tags:[...t.tags],subtasks:t.subtasks.map(x=>({id:x.id,title:x.title,done:x.done})),recurrence:normRec(t.recurrence===undefined?null:t.recurrence),seriesId:t.seriesId,order:t.order,createdAt:t.createdAt,updatedAt:t.updatedAt,completedAt:t.completedAt,completedDate:t.completedDate,deletedAt:t.deletedAt};
+   const nt={local:typeof t.local==='string'?t.local.trim():'',id:t.id,dueTime:(t.dueDate&&typeof t.dueTime==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(t.dueTime))?t.dueTime:null,noteId:typeof t.noteId==='string'?t.noteId:null,archivedAt:(t.status==='done'&&isIso(t.archivedAt))?t.archivedAt:null,title:t.title.trim(),notes:t.notes===undefined?'':t.notes,priority:t.priority,status:t.status,dueDate:t.dueDate,categoryId:t.categoryId,tags:[...t.tags],subtasks:t.subtasks.map(x=>({id:x.id,title:x.title,done:x.done})),recurrence:normRec(t.recurrence===undefined?null:t.recurrence),seriesId:t.seriesId,order:t.order,createdAt:t.createdAt,updatedAt:t.updatedAt,completedAt:t.completedAt,completedDate:t.completedDate,deletedAt:t.deletedAt,aguardando:t.aguardando==null?null:normAg(t.aguardando)};
    const e=vTask(nt,cats);if(Object.keys(e).length){add(w+Object.values(e)[0]);return}
    const dn=nt.status==='done',has=nt.completedAt!==null&&nt.completedDate!==null,none=nt.completedAt===null&&nt.completedDate===null;
    if(dn?!has:!none){add(w+'dados de conclusão inconsistentes.');return}
@@ -1406,6 +1406,8 @@ function svgIcon(shapes){const sv=document.createElementNS(SVGNS,'svg');sv.setAt
 const recLabel=r=>!r?'':r.type==='daily'?'diária':r.type==='weekly'?'semanal ('+r.weekdays.map(i=>WD[i]).join(', ')+')':r.type==='monthly'?'mensal (dia '+r.monthDay+')':r.type==='yearly'?'anual':'a cada '+r.n+(r.n===1?' dia':' dias');
 
 /* Validação */
+/* ===== Aguardando terceiros (v4.15.0, E1): marcador opcional, independente da coluna do Kanban. null = sem marcador; false = inválido ===== */
+const normAg=a=>{if(a==null)return null;if(typeof a!=='object'||Array.isArray(a))return false;const ps=Array.isArray(a.pessoas)?a.pessoas.map(x=>typeof x==='string'?x.trim():'').filter(Boolean):[];if(!ps.length||ps.length>10||ps.some(x=>x.length>40)||new Set(ps.map(fold)).size!==ps.length)return false;if(!validDate(a.desde))return false;return{pessoas:ps,desde:a.desde}};
 const vTask=(t,cats)=>{const e={},ti=(t.title||'').trim();
  if(!ti)e.title='Informe o título.';else if(ti.length>200)e.title='Use no máximo 200 caracteres.';
  if((t.notes||'').length>5000)e.notes='Use no máximo 5.000 caracteres.';
@@ -1415,6 +1417,7 @@ const vTask=(t,cats)=>{const e={},ti=(t.title||'').trim();
  if(t.dueDate&&!validDate(t.dueDate))e.dueDate='Data inválida.';
  if(t.dueTime&&(!t.dueDate||!/^([01]\d|2[0-3]):[0-5]\d$/.test(t.dueTime)))e.dueTime='Horário inválido (use HH:MM, com data).';
  if(t.categoryId&&!cats.some(c=>c.id===t.categoryId))e.categoryId='Categoria inexistente.';
+ if(t.aguardando!=null&&normAg(t.aguardando)===false)e.aguardando='Marcador de aguardando inválido: informe de 1 a 10 pessoas e a data do pedido.';
  const tg=t.tags||[],sb=t.subtasks||[];
  if(!Array.isArray(tg)||tg.length>10||tg.some(x=>typeof x!=='string'||!x||x.length>30||x!==normTag(x))||new Set(tg).size!==tg.length)e.tags='Use até 10 tags diferentes, com até 30 caracteres cada.';
  if(!Array.isArray(sb)||sb.length>50||sb.some(x=>!x||!x.id||typeof x.title!=='string'||!x.title.trim()||x.title.length>200||typeof x.done!=='boolean'))e.subtasks='Use até 50 itens, cada um com título de até 200 caracteres.';
@@ -1513,7 +1516,7 @@ async function saveTask(d){
  const tags=[...new Set((d.tags||[]).map(normTag).filter(Boolean))],subtasks=(d.subtasks||[]).map(x=>({id:x.id||uid(),title:String(x.title||'').trim(),done:!!x.done}));
  const recurrence=normRec(d.recurrence),e=vTask({...d,tags,subtasks,recurrence},S.cats);if(Object.keys(e).length)return{ok:false,errors:e};
  const now=new Date().toISOString(),old=d.id&&S.tasks.find(x=>x.id===d.id);
- const f={title:d.title.trim(),local:String(d.local||'').trim(),notes:d.notes||'',priority:d.priority,status:d.status,dueDate:d.dueDate||null,dueTime:d.dueDate&&d.dueTime?d.dueTime:null,categoryId:d.categoryId||null,tags,subtasks,recurrence,seriesId:recurrence?((old&&old.seriesId)||uid()):null,noteId:d.noteId!==undefined?(d.noteId||null):(old?old.noteId||null:null),archivedAt:d.status==='done'?(d.archivedAt!==undefined?(d.archivedAt||null):((old&&old.archivedAt)||null)):null};
+ const f={title:d.title.trim(),local:String(d.local||'').trim(),notes:d.notes||'',priority:d.priority,status:d.status,dueDate:d.dueDate||null,dueTime:d.dueDate&&d.dueTime?d.dueTime:null,categoryId:d.categoryId||null,tags,subtasks,recurrence,seriesId:recurrence?((old&&old.seriesId)||uid()):null,noteId:d.noteId!==undefined?(d.noteId||null):(old?old.noteId||null:null),archivedAt:d.status==='done'?(d.archivedAt!==undefined?(d.archivedAt||null):((old&&old.archivedAt)||null)):null,aguardando:d.aguardando!==undefined?normAg(d.aguardando):(old?old.aguardando||null:null)};
  const t=stamp(old?{...old,...f,updatedAt:now}:{...f,id:d.idNovo||uid(),order:Date.now(),createdAt:now,updatedAt:d.idNovo?'1970-01-01T00:00:00.000Z':now,completedAt:null,completedDate:null,deletedAt:null},now);
  if(old&&old.status==='done'&&t.status!=='done'&&old.seriesId&&openSibling(old))return{ok:false,errors:{status:'Não é possível reabrir: a próxima ocorrência desta série já está aberta.'}};
  let nx=!d.semProxima&&t.status==='done'&&(!old||old.status!=='done')&&t.recurrence?nextOcc(t,now):null;
@@ -2604,7 +2607,7 @@ function vNotes(){
    h('p',{class:'mut'},'No menu que abrir, escolha "Drive". O arquivo vai como .txt, com todo o conteúdo do app em texto claro (tarefas, notas, fotos e áudios). Para restaurar, use "Importar backup…" e escolha o arquivo no Drive.'),
    h('label',{for:'s-bk'},'Avisar quando o último backup tiver mais de (dias)'),dn,
    h('p',{class:'mut'},'A importação substitui todos os dados atuais. O arquivo de backup fica em texto claro: guarde-o em local seguro.'),
-   h('p',{class:'mut'},'Se você mover ou renomear este arquivo, alguns navegadores passam a tratá-lo como um novo local de armazenamento e os dados deixam de aparecer: exporte um backup antes.'),h('p',{class:'mut'},'Armazenamento em uso: '+S.storage+'.'),h('p',{class:'mut'},'Os dados ficam neste navegador. Só saem do aparelho quando você usa o Google Agenda, o ditado, o compartilhamento ou a sincronização do Azure Den.'),h('p',{class:'mut'},'Tarefas v4.13.0 · backup no Drive'))}
+   h('p',{class:'mut'},'Se você mover ou renomear este arquivo, alguns navegadores passam a tratá-lo como um novo local de armazenamento e os dados deixam de aparecer: exporte um backup antes.'),h('p',{class:'mut'},'Armazenamento em uso: '+S.storage+'.'),h('p',{class:'mut'},'Os dados ficam neste navegador. Só saem do aparelho quando você usa o Google Agenda, o ditado, o compartilhamento ou a sincronização do Azure Den.'),h('p',{class:'mut'},'Tarefas v4.15.0 · backup no Drive'))}
 
  /* O Android amplia todo texto conforme a fonte do sistema, sem ampliar as molduras. SYSK é essa ampliação, medida
     com a fonte embutida (largura conhecida); os tamanhos do app são divididos por ela. Quem amplia o texto é Ajustes > Tamanho do texto. */
