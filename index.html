@@ -1006,6 +1006,35 @@ async function estimateBackupMB(){
    Tarefa com o mesmo id: vence a mais avançada (status, depois % do checklist, depois edição mais recente).
    Categoria: unida pelo nome (sem acento e sem maiúsculas). Configurações: ignoradas.
    Exclusão prevalece: item excluído em qualquer lado permanece excluído. */
+/* Mudanças feitas no Registro de Trabalhos, por arquivo. Cada uma passa pelas regras deste app (recorrência, limites, lixeira). */
+const ehPedidos=o=>!!o&&typeof o==='object'&&o.app==='registro-trabalhos'&&o.tipo==='pedidos';
+function validaPedidos(o){
+ try{scan(o,0)}catch(e){return'Arquivo inválido: '+e.message+'.'}
+ if(o.versao!==1)return'Arquivo de versão mais nova. Atualize o Tarefas.';
+ if(!Array.isArray(o.pedidos)||!o.pedidos.length||o.pedidos.length>5000)return'O arquivo não traz mudanças.';
+ const v=new Set();
+ for(const p of o.pedidos){if(!p||typeof p!=='object'||!isS(p.id,100)||v.has(p.id)||typeof p.titulo!=='string'||!p.titulo.trim()||p.titulo.trim().length>200||!['todo','doing','done'].includes(p.status)||!nul(p.prazo,validDate)||!nul(p.concluidaEm,validDate)||(p.status==='done')!==!!p.concluidaEm)return'O arquivo tem mudanças inválidas.';v.add(p.id)}
+ return''}
+async function aplicarPedidos(o){
+ await reloadState();const r={novas:0,atualizadas:0,excluidas:0,ignoradas:0},erros=[];
+ for(const p of o.pedidos){
+  const t=S.tasks.find(x=>x.id===p.id),titulo=p.titulo.trim();
+  if(!t){
+   if(!p.nova||p.excluir){r.ignoradas++;continue}
+   const c=p.categoria&&S.cats.find(x=>fold(x.name)===fold(p.categoria));
+   const k=await saveTask({idNovo:p.id,title:titulo,notes:isS(p.documento,200)?p.documento:'',priority:p.alta?3:2,status:p.status,dueDate:p.prazo,categoryId:c?c.id:null,tags:['registro'],subtasks:[],recurrence:null});
+   if(!k.ok){erros.push(titulo+': '+Object.values(k.errors)[0]);continue}
+   const n={...k.task,updatedAt:new Date().toISOString(),completedDate:p.concluidaEm};await Store.put('tasks',n);S.tasks=S.tasks.map(x=>x.id===n.id?n:x);r.novas++;continue}
+  if(t.deletedAt){r.ignoradas++;continue}
+  if(p.excluir){await removeTask(t);r.excluidas++;continue}
+  const st=t.status==='done'&&p.status!=='done'&&!p.reaberta?'done':p.status,semPrazo=p.daqui&&!p.prazo&&!t.recurrence;
+  const n={...t,status:st,...(p.daqui?{title:titulo,dueDate:p.prazo||(t.recurrence?t.dueDate:null),...(semPrazo?{dueTime:null}:{})}:{})};
+  if(n.status===t.status&&n.title===t.title&&n.dueDate===t.dueDate){r.ignoradas++;continue}
+  /* A data da conclusão é a do registro, e a próxima repetição é contada a partir dela. */
+  if(st==='done'&&t.status!=='done')S.tasks=S.tasks.map(x=>x.id===t.id?{...x,completedDate:p.concluidaEm}:x);
+  const k=await saveTask(n);if(k.ok)r.atualizadas++;else{S.tasks=S.tasks.map(x=>x.id===t.id?t:x);erros.push(titulo+': '+Object.values(k.errors)[0])}
+ }
+ return{...r,erros}}
 async function mergeBackup(d){
  await reloadState();
  {const loc=new Map(S.ocs.map(o=>[o.id,o])),out=[];for(const o of d.ocorrencias||[]){const l=loc.get(o.id);if(!l){out.push(o);continue}const w=o.updatedAt>l.updatedAt?o:l;out.push({...w,deletedAt:l.deletedAt||o.deletedAt||null})}
@@ -2887,6 +2916,9 @@ function vNotes(){
  $('imf').addEventListener('change',()=>guard(async()=>{const f=$('imf').files[0];$('imf').value='';if(!f)return;
   if(f.size>300*1048576){alert('Importação rejeitada: arquivo maior que 300 MB. Nenhum dado foi alterado.');return}
   let o;try{o=JSON.parse(await rd(f))}catch(e){alert('Importação rejeitada: o arquivo não é um JSON legível. Nenhum dado foi alterado.');return}
+  if(ehPedidos(o)){const e=validaPedidos(o);if(e){alert('Importação rejeitada: '+e+' Nenhum dado foi alterado.');return}
+   if(!confirm(o.pedidos.length+' mudança(s) feitas no Registro de Trabalhos. Aplicar às suas tarefas? Nada mais é alterado.'))return;
+   const r=await aplicarPedidos(o);render();alert('Pronto: '+r.novas+' nova(s), '+r.atualizadas+' atualizada(s), '+r.excluidas+' na lixeira, '+r.ignoradas+' sem mudança.'+(r.erros.length?'\n\nNão aplicadas:\n'+r.erros.slice(0,5).join('\n'):''));return}
   const v=validateBackup(o);if(!v.ok){alert('Importação rejeitada. Nenhum dado foi alterado.\n\n'+v.errors.join('\n'));return}
   askImport(v)}));
  const applyAccess=()=>{const de=document.documentElement;de.dataset.contrast=S.settings.highContrast?'high':'normal';de.style.fontSize={'normal':'100%','grande':'112%','muito grande':'125%'}[S.settings.textSize]||'100%';if(SYSK!==1)de.style.fontSize=(parseFloat(de.style.fontSize)/SYSK)+'%';pedirCaber()};

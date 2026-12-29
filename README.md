@@ -21,6 +21,10 @@ No navegador de cada aparelho (IndexedDB). Saem do aparelho somente:
 
 Repita o passo 4 em cada aparelho. A sincronização só ocorre com o app aberto.
 
+## Registro de Trabalhos
+
+No mesmo navegador, os dois apps se atualizam sozinhos, só para as categorias escolhidas no Registro. Em navegadores diferentes, use **Importar backup** aqui com o arquivo "mudancas-para-tarefas" e, lá, importe o backup deste app.
+
 ## Publicação
 
 Ao mudar os arquivos, troque o nome `CACHE` em `sw.js` para os aparelhos receberem a versão nova.
